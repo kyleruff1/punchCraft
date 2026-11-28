@@ -424,6 +424,15 @@ describe('an emulator is a PC (findings doc, N-19)', () => {
       expect(timingRefusal({ platform: 'android', deviceIsEmulator: true })).toMatch(/emulator/)
     })
 
+    it('is not, on the tablet’s own capture with a pause in it: the analyzer cannot read one', () => {
+      expect(timingRefusal({ platform: 'android', deviceIsEmulator: false, pauses: 3 })).toMatch(
+        /paused 3 time\(s\), and the timing analyzer cannot read a pause/,
+      )
+      expect(timingRefusal({ platform: 'android', deviceIsEmulator: false, pauses: 0 })).toBeNull()
+      // An emulator is an emulator first.
+      expect(timingRefusal({ platform: 'android', deviceIsEmulator: true, pauses: 3 })).toMatch(/emulator/)
+    })
+
     it('is not, for a PC capture', () => {
       expect(timingRefusal({ platform: 'web', deviceIsEmulator: false })).toMatch(/written on "web", not on the tablet/)
     })

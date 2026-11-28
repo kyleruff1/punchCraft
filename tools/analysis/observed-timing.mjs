@@ -501,9 +501,39 @@ export class NotATabletCapture extends Error {
   }
 }
 
+/**
+ * A capture in which the workout was paused, handed to an analyzer that
+ * cannot read a pause.
+ *
+ * Everything here assumes a round runs unbroken: one offset per round turns
+ * the round's clock into the app's, a ceremony's end is its start plus its
+ * stated length, and a clip that stops short was cut. The app's own
+ * observer assumes it too — it closes a play the moment it pauses. With a
+ * pause in the capture every one of those would be wrong, quietly: the
+ * first thing this file did with one was drop every dispatch after it.
+ *
+ * The correlator, the ring check and the PC suite do read a pause
+ * (`pauses.mjs`). This does not, so it says so and judges nothing, as it
+ * does for a capture the tablet did not write. A subclass of that refusal,
+ * so whatever already handles one handles both.
+ */
+export class CaptureHoldsAPause extends NotATabletCapture {
+  constructor(pauses) {
+    super('android')
+    this.message =
+      `this capture holds ${pauses} pause(s) of the workout, and observed-timing cannot read one: ` +
+      "it fits one offset per round and takes a ceremony's end from its start, and a pause breaks both. " +
+      'Nothing is reported and no constant is proposed from it. The correlator and the ring check do read a pause.'
+    this.name = 'CaptureHoldsAPause'
+    this.pauses = pauses
+  }
+}
+
 export function analyze(text, constants = null) {
   const platform = capturePlatform(text)
   if (platform !== 'android') throw new NotATabletCapture(platform)
+  const pauses = parseBoundaries(text).filter((b) => b.transition === 'paused').length
+  if (pauses > 0) throw new CaptureHoldsAPause(pauses)
   const plays = parsePlays(text)
   // The ONLY place the skew is applied. Downstream, `onsetMs` is corrected and
   // `onsetMsRaw` is the status event; nothing else ever adds the constant.

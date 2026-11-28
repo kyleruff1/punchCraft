@@ -389,9 +389,12 @@ export function isEmulatorDevice({ serial, qemu, characteristics } = {}) {
  * analyzer is not run at all — the drive keeps its correlator verdict, and
  * the summary shows the work axis in its place.
  */
-export function timingRefusal({ platform, deviceIsEmulator }) {
+export function timingRefusal({ platform, deviceIsEmulator, pauses = 0 }) {
   if (deviceIsEmulator || platform === EMULATOR_PLATFORM) return 'the device is an emulator, and an emulator on this PC is a PC'
   if (platform !== 'android') return `the capture was written on "${platform}", not on the tablet`
+  // The tablet's own, and still not judged: the analyzer cannot read a
+  // pause (`CaptureHoldsAPause`). The correlator and the ring check can.
+  if (pauses > 0) return `the workout was paused ${pauses} time(s), and the timing analyzer cannot read a pause`
   return null
 }
 
@@ -1068,7 +1071,11 @@ async function driveOne(ctx, job, attempt = 1) {
       // proposals hidden: every figure in that report stands on a constant
       // measured on the tablet. The drive keeps its correlator verdict.
       const captureText = readFileSync(join(dir, 'logcat.txt'), 'utf8')
-      const refusal = timingRefusal({ platform: capturePlatform(captureText), deviceIsEmulator: ctx.deviceIsEmulator === true })
+      const refusal = timingRefusal({
+        platform: capturePlatform(captureText),
+        deviceIsEmulator: ctx.deviceIsEmulator === true,
+        pauses: parseBoundaries(captureText).filter((b) => b.transition === 'paused').length,
+      })
       if (refusal !== null) {
         row.timingVerdict = 'NOT JUDGED'
         row.timingRefusal = refusal
