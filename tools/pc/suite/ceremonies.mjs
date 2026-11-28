@@ -37,9 +37,10 @@ export const BELL_TRANSITIONS = ['work-entered', 'rest-entered', 'completed']
  * @param {Set<import('./sound.mjs').ElementPlay | null>} context.claimed plays already matched to a call or lead-in; added to
  * @param {number[]} context.appStops
  * @param {number} context.truncationMs
+ * @param {number[]} [context.pauses] when the workout was paused (`sessionPauseTimes`)
  * @returns {NamedClip[]}
  */
-export function namedClips(records, plays, { claimed, appStops, truncationMs }) {
+export function namedClips(records, plays, { claimed, appStops, truncationMs, pauses = [] }) {
   const clips = []
   for (const record of recordsOf(records, 'workout.voice.play')) {
     const f = fieldsOf(record)
@@ -70,7 +71,7 @@ export function namedClips(records, plays, { claimed, appStops, truncationMs }) 
       play,
       firstSoundMs: play?.sound[0]?.startMs ?? null,
       lastSoundMs: play?.sound.at(-1)?.endMs ?? null,
-      stop: play ? stopReasonOf(play, { appStops, truncationMs }) : null,
+      stop: play ? stopReasonOf(play, { appStops, truncationMs, pauses }) : null,
       stoppedShortMs:
         play && play.durationMs !== null && play.stoppedPositionMs !== null
           ? play.durationMs - play.stoppedPositionMs
@@ -157,6 +158,7 @@ export const CHAIN_LINK_WINDOW_MS = 250
  * @property {import('./sound.mjs').ElementPlay} play
  * @property {string} stop why it stopped (`stopReasonOf`)
  * @property {number | null} stoppedShortMs how far short of its end it stopped
+ * @property {import('./sound.mjs').ElementPlay[]} [parts] every play of it, when a pause of the workout split it
  *
  * @typedef {object} Ceremony one intro, countdown or rest line, as it was heard
  * @property {string} name `intro`, `countdown` or `rest-line`
@@ -186,9 +188,10 @@ export const CHAIN_LINK_WINDOW_MS = 250
  * @param {Set<import('./sound.mjs').ElementPlay | null>} context.claimed plays already matched; added to
  * @param {number[]} context.appStops
  * @param {number} context.truncationMs
+ * @param {number[]} [context.pauses] when the workout was paused (`sessionPauseTimes`)
  * @returns {Ceremony[]}
  */
-export function ceremoniesOf(records, plays, { claimed, appStops, truncationMs }) {
+export function ceremoniesOf(records, plays, { claimed, appStops, truncationMs, pauses = [] }) {
   const free = (p) => !claimed.has(p) && p.kind !== 'phantom'
   const found = []
   for (const kind of CEREMONIES) {
@@ -207,16 +210,36 @@ export function ceremoniesOf(records, plays, { claimed, appStops, truncationMs }
         .sort((a, b) => Math.abs(a.playAtMs - line.monoMs) - Math.abs(b.playAtMs - line.monoMs))[0]
       while (next && (expectedTracks === null || tracks.length < expectedTracks)) {
         claimed.add(next)
-        const stop = stopReasonOf(next, { appStops, truncationMs })
+        const first = next
+        let stop = stopReasonOf(next, { appStops, truncationMs, pauses })
+        // A ceremony is paused in place and taken up again on resume: the
+        // same clip, played on from where it stopped. That is one clip in
+        // two plays, and the second is found by its file, after the first.
+        const parts = [next]
+        while (stop === 'paused') {
+          const before = next
+          const resumed = plays
+            .filter(
+              (p) =>
+                free(p) && p !== before && p.src === before.src && p.playAtMs >= before.stoppedAtMs,
+            )
+            .sort((a, b) => a.playAtMs - b.playAtMs)[0]
+          if (!resumed) break
+          claimed.add(resumed)
+          parts.push(resumed)
+          next = resumed
+          stop = stopReasonOf(next, { appStops, truncationMs, pauses })
+        }
         tracks.push({
-          name: clipName(next.src),
-          kind: next.kind,
-          play: next,
+          name: clipName(first.src),
+          kind: first.kind,
+          play: first,
           stop,
           stoppedShortMs:
             next.durationMs !== null && next.stoppedPositionMs !== null
               ? next.durationMs - next.stoppedPositionMs
               : null,
+          ...(parts.length > 1 ? { parts } : {}),
         })
         // Only a clip that reached its end hands on to the next.
         if (stop !== 'ended') break
@@ -248,7 +271,7 @@ export function ceremoniesOf(records, plays, { claimed, appStops, truncationMs }
 
 /** A ceremony's first and last sound, across its clips. */
 function heardOf(tracks) {
-  const stretches = tracks.flatMap((t) => t.play.sound)
+  const stretches = tracks.flatMap((t) => (t.parts ?? [t.play]).flatMap((p) => p.sound))
   return {
     firstSoundMs: stretches[0]?.startMs ?? null,
     lastSoundMs: stretches.at(-1)?.endMs ?? null,
@@ -264,7 +287,7 @@ function outcomeOf(tracks, expectedTracks) {
     if (
       spoken &&
       track.play.volume > 0 &&
-      track.play.sound.length === 0 &&
+      (track.parts ?? [track.play]).every((p) => p.sound.length === 0) &&
       track.stop === 'ended'
     ) {
       return broken(`its clip ${track.name} was played and made no sound`)
@@ -281,7 +304,9 @@ function outcomeOf(tracks, expectedTracks) {
     }
   }
   const last = tracks.at(-1)
-  if (last.stop === 'app-stopped') return { outcome: 'app-stopped', why: null }
+  // Paused by the workout and never taken up again: the app's doing, as a stop is.
+  if (last.stop === 'app-stopped' || last.stop === 'paused')
+    return { outcome: 'app-stopped', why: null }
   if (last.stop === 'run-ended' || last.stop === 'unknown')
     return { outcome: 'run-ended', why: null }
   if (expectedTracks !== null && tracks.length < expectedTracks) {

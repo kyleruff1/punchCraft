@@ -34,7 +34,8 @@
 // It is handed plain lists; `tools/pc/suite/rings.mjs` builds them from a
 // page's records, `ringInputFromLogcat` below from a device capture.
 import { extractField, numField, recordsWithTag } from './logcat.mjs'
-import { fitWorkAxis, parseBoundaries, parseTokenDue } from './observed-timing.mjs'
+import { parseBoundaries, parseTokenDue } from './observed-timing.mjs'
+import { offsetAtWorkTime, workAxisSegments } from './pauses.mjs'
 import { spread } from './stats.mjs'
 import { detectViolations, parseVizRecords } from './token-forensics.mjs'
 
@@ -87,7 +88,10 @@ export const RING_CLOCK_SKEW_WARN_MS = 20
 export function ringReportFrom({ tokens: allTokens, boundaries, painted: steps, promotes, promotions = [], viz, lastMs, capture = 'page' }) {
   const lossless = capture === 'page'
   const tokens = allTokens.filter((t) => t.ordinal >= 0)
-  const fit = fitWorkAxis(tokens, boundaries)
+  // One offset per stretch of work between pauses (`pauses.mjs`). With no
+  // pause that is one per round, the one the fit has always given; with one,
+  // a single offset would read every ring after the pause late by its length.
+  const segments = workAxisSegments(tokens, boundaries)
   /** When each ring was due, on the capture's clock: `cue/ordinal` → ms. */
   const due = new Map()
   /** The same moment on the work clock. */
@@ -95,7 +99,7 @@ export function ringReportFrom({ tokens: allTokens, boundaries, painted: steps, 
   /** The rings of each bar that were due, by cue. */
   const bars = new Map()
   for (const t of tokens) {
-    const offsetMs = fit.get(t.roundIndex)?.offsetMs
+    const offsetMs = offsetAtWorkTime(segments, t.roundIndex, t.scheduledMs)
     if (offsetMs === null || offsetMs === undefined) continue
     const dueMs = t.scheduledMs + offsetMs
     if (dueMs > lastMs - TAIL_MS) continue

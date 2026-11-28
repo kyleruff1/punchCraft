@@ -62,6 +62,35 @@ export function appStopTimes(records) {
     .map((r) => r.monoMs)
 }
 
+/** The log lines in which the app says it paused a ceremony where it was. */
+const APP_PAUSES = [
+  ['workout.intro', 'intro paused in place'],
+  ['workout.warn', 'round warning paused in place'],
+  ['workout.recovery', 'recovery paused in place'],
+]
+
+/**
+ * When the workout was paused, on the page's clock: each `paused` boundary,
+ * and each line in which a ceremony says it was paused in place (which comes
+ * a render after the boundary). A clip that stops at one of these was
+ * paused by the workout, not cut.
+ *
+ * @param {import('../app/recordTap.mjs').PageRecord[]} records
+ * @returns {number[]}
+ */
+export function sessionPauseTimes(records) {
+  return records
+    .filter(
+      (r) =>
+        (r.args[0] === '[INFO] workout.round.boundary' &&
+          /** @type {any} */ (r.args[2])?.transition === 'paused') ||
+        APP_PAUSES.some(
+          ([code, message]) => r.args[0] === `[INFO] ${code}` && r.args[1] === message,
+        ),
+    )
+    .map((r) => r.monoMs)
+}
+
 /** How near the app's "stopped" line must be to an element's stop to be the reason for it. */
 export const APP_STOP_WINDOW_MS = 100
 
@@ -70,6 +99,7 @@ export const APP_STOP_WINDOW_MS = 100
  *
  * - `failed` — its element reported a media error: it could not play;
  * - `ended` — it reached its own end, to within the allowance;
+ * - `paused` — short of its end, at a moment the workout was paused;
  * - `app-stopped` — short of its end, at a moment the app logged stopping it;
  * - `run-ended` — it had not stopped when the capture did;
  * - `replayed` — short of its end because its element was played again;
@@ -80,13 +110,14 @@ export const APP_STOP_WINDOW_MS = 100
  * `replayed` and `unexplained` are a clip being cut.
  *
  * @param {import('./sound.mjs').ElementPlay} play
- * @param {{ appStops: number[], truncationMs: number }} context
+ * @param {{ appStops: number[], truncationMs: number, pauses?: number[] }} context
  */
-export function stopReasonOf(play, { appStops, truncationMs }) {
+export function stopReasonOf(play, { appStops, truncationMs, pauses = [] }) {
   if (play.error) return 'failed'
   if (play.stoppedBy === null) return 'run-ended'
   const known = play.durationMs !== null && play.stoppedPositionMs !== null
   if (known && play.durationMs - play.stoppedPositionMs <= truncationMs) return 'ended'
+  if (pauses.some((at) => Math.abs(at - play.stoppedAtMs) <= APP_STOP_WINDOW_MS)) return 'paused'
   if (appStops.some((at) => Math.abs(at - play.stoppedAtMs) <= APP_STOP_WINDOW_MS))
     return 'app-stopped'
   if (play.stoppedBy === 'replayed') return 'replayed'

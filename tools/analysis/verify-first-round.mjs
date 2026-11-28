@@ -56,6 +56,7 @@ import {
   stitchLogRecords,
   withCurrentTag,
 } from './logcat.mjs'
+import { pauseSpans, pausedBetween } from './pauses.mjs'
 
 // The announcer's `announce()` path fires the phrase EARLIER than the
 // strike beat (call-ahead), while `onTokenDue` fires AT the strike beat.
@@ -159,6 +160,8 @@ export function parseLogcat(logcatText) {
         transition: extractField(body, 'transition'),
         roundIndex: numField(body, 'roundIndex'),
         workElapsedMs: numField(body, 'workElapsedMs'),
+        // On a `paused` record, since 2026-11-28: countdown, work or rest.
+        heldPhase: extractField(body, 'heldPhase'),
         raw: body,
       })
       continue
@@ -997,7 +1000,9 @@ function findLaterRound(events, roundIndex, isLast) {
   if (!t0) {
     const zeros = events
       .filter((e) => e.type === 'cue.tokenDue' && e.roundIndex === roundIndex && Number.isFinite(e.workElapsedMs))
-      .map((e) => e.ts - e.workElapsedMs)
+      // Less whatever of this round's work was spent paused before the token:
+      // the round's clock stopped for it and the log's did not.
+      .map((e) => e.ts - e.workElapsedMs - pausedBetween(workPausesOf(events, roundIndex), Number.NEGATIVE_INFINITY, e.ts))
     if (zeros.length > 0) {
       t0 = { ts: medianOf(zeros), source: 'cue.tokenDue — the work-entered record is not in the capture' }
     }
@@ -1021,8 +1026,32 @@ function findLaterRound(events, roundIndex, isLast) {
  * describes one round, so that every stored verdict reads as it did. With
  * several rounds each counts its own.
  */
-function judgeRound({ events, manifest, round, provenance, t0, window, wholeCapture }) {
-  const elapsed = (e) => (t0 ? e.ts - t0.ts : 0)
+/**
+ * The pauses that held a round's WORK, on the log's clock.
+ *
+ * A pause that held the rest or the countdown stops no round's clock. A
+ * capture from before a pause said what it held (`heldPhase` absent) is read
+ * as holding the round it names — there are none; every stored capture has
+ * no pause at all.
+ */
+function workPausesOf(events, roundIndex) {
+  return pauseSpans(events.filter((e) => e.type === 'round.boundary'), 'ts').filter(
+    (span) => span.roundIndex === roundIndex && (span.heldPhase === null || span.heldPhase === 'work'),
+  )
+}
+
+function judgeRound({ events, manifest, round, provenance, t0, window: wall, wholeCapture }) {
+  // How far into the round an event fell: the log's time since the bell, less
+  // the time the round was paused before it. The round's clock stops through
+  // a pause and the log's does not, so without this everything after a pause
+  // reads late by its length — and a lead-in two seconds "late" is "missing".
+  const pauses = t0 ? workPausesOf(events, round.roundIndex ?? 0) : []
+  const elapsed = (e) => (t0 ? e.ts - t0.ts - pausedBetween(pauses, t0.ts, e.ts) : 0)
+  // The round's length on its own clock. `wall` is its length in the log,
+  // pauses and all, and is what is handed back: the rest that follows is
+  // found on the log's clock.
+  const pausedMs = t0 ? pausedBetween(pauses, t0.ts, t0.ts + wall.endMs) : 0
+  const window = pausedMs > 0 ? { ...wall, endMs: wall.endMs - pausedMs } : wall
   // Scope observations to the round. Captures run long, so without the bound
   // a round was judged against the next round's traffic and the surplus all
   // landed in `extra`.
@@ -1087,7 +1116,9 @@ function judgeRound({ events, manifest, round, provenance, t0, window, wholeCapt
     dispatcher,
     reanchorCount: reanchor.total,
     observedCount: observed.length,
-    window,
+    window: wall,
+    // Only where there was one: a report of a round with no pause reads as it always has.
+    ...(pausedMs > 0 ? { pausedMs } : {}),
   }
 }
 

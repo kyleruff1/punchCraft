@@ -415,9 +415,18 @@ export function roundWindows(boundaries, tokenDue = []) {
     // The round ends at whichever comes first: the next round, or the next
     // boundary that is not this same round opening. With every boundary
     // present that is the round's own rest-entered, exactly as before.
+    //
+    // A pause and its resume are boundaries too, and neither ends a round:
+    // the round goes on after them. Counting them as an end closed the
+    // window at the first pause, and every dispatch after it then fell in
+    // no round and was dropped without a word.
     const nextStart = starts[i + 1]?.startMs ?? Number.POSITIVE_INFINITY
     const nextBoundary = sorted.find(
-      (x) => x.monotonicTimeMs > s.startMs && (x.transition !== 'work-entered' || x.roundIndex !== s.roundIndex),
+      (x) =>
+        x.monotonicTimeMs > s.startMs &&
+        x.transition !== 'paused' &&
+        x.transition !== 'resumed' &&
+        (x.transition !== 'work-entered' || x.roundIndex !== s.roundIndex),
     )
     return {
       roundIndex: s.roundIndex,
