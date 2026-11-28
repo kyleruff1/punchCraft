@@ -360,20 +360,49 @@ describe('found, not fixed: time away from the app counts as round time', () => 
   })
 })
 
-describe('found, not fixed: resuming in a rest starts the click', () => {
-  it('starts the metronome on `resumed` whatever phase was held', async () => {
-    // The click is meant to play during work only, and every rest tears it
-    // down. `resumed` restarts it without asking which phase is resuming, so
-    // a pause and resume inside a rest starts it — until the next round's
-    // bell restarts it again.
+describe('the click on a resume (N-25)', () => {
+  it('is not started by resuming a rest', async () => {
+    // The click plays in work only, and every rest tears it down. A pause
+    // and resume inside a rest started it again, and it played through the
+    // rest until the next bell. Paused between two ticks, as a tap is.
     const h = await mount()
     h.do((runner) => runner.start())
     h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(WORK_MS) + ticksIn(500))
     expect(getLive().phase).toBe('rest')
     const starts = h.output.metronome.starts
+    h.drift(SINCE_LAST_TICK_MS)
     h.do((runner) => runner.pause())
+    h.drift(2_000)
     h.do((runner) => runner.resume())
     expect(getLive().phase).toBe('rest')
+    expect(h.output.metronome.starts).toBe(starts)
+    // And the next round's bell still starts it.
+    h.tick(ticksIn(REST_MS))
+    expect(getLive().phase).toBe('work')
+    expect(h.output.metronome.starts).toBe(starts + 1)
+    h.unmount()
+  })
+
+  it('is not started by resuming the countdown', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS / 2))
+    expect(getLive().phase).toBe('countdown')
+    const starts = h.output.metronome.starts
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.do((runner) => runner.resume())
+    expect(h.output.metronome.starts).toBe(starts)
+    h.unmount()
+  })
+
+  it('is started again by resuming work', async () => {
+    const h = await inRoundOne(1_000)
+    const starts = h.output.metronome.starts
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.do((runner) => runner.resume())
+    expect(getLive().phase).toBe('work')
     expect(h.output.metronome.starts).toBe(starts + 1)
     h.unmount()
   })

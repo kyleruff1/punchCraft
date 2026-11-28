@@ -1686,10 +1686,10 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
             break
           case 'resumed':
             engine.onSessionPhase({ type: 'resumed', nowMs: clock.now() })
-            // Re-anchor: a paused loop that resumes from its previous
-            // position would land off the downbeat by the pause duration.
-            // Starting fresh keeps the click on the grid.
-            startMetronome()
+            // The click belongs to work. A pause held a rest or the countdown
+            // too, and resuming one of those must not start it (N-25): it
+            // would play through the rest until the next bell.
+            if (sessionRef.current?.snapshot().phase === 'work') startMetronome()
             break
           case 'completed':
             engine.onSessionPhase({ type: 'finishing', nowMs: clock.now() })
