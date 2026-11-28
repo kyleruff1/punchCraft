@@ -155,6 +155,24 @@ in its place, and appends nothing to the ledger (N-19 in the findings doc).
 The analyzer itself refuses an emulator's capture, as it does a PC's — but
 only from a build new enough to say what wrote it (`38d556f9`).
 
+### Scripted drives: pause, leave, away
+
+```bash
+npm run emu:suite -- --only=quick-one-two,body-work --script=pause --jobs=2
+npm run emu:suite -- --only=quick-one-two --script=leave    # whole workout, Exit inside the last bell
+npm run emu:suite -- --only=quick-one-two --script=away     # Home mid-round and mid-rest, 20 s each
+```
+
+The steps ride the QA link and run inside the app from timers (QA mode
+only); the driver does the away part itself — Home, then the app opened
+again from the launcher, never the link. Each drive is held to
+`tools/analysis/scripted-drive.mjs` and its findings are in the summary's
+"Scripted drives" section and `script-report.json`. A paused capture is
+not given to the timing analyzer (`CaptureHoldsAPause`). On today's build
+these fail by design; the findings doc §3k says what each showed. Run one
+script at a time: a run's emulators take a moment to go, and the next
+`--jobs` run refuses to start while they are up.
+
 ### Single-workout quick check
 
 ```bash

@@ -214,6 +214,11 @@ export class IntroPlayer {
     callback()
   }
 
+  /** Whether native reports the walkout sounding right now. Read by the QA return probe only. */
+  get playing(): boolean {
+    return this.pl.playing
+  }
+
   /** The bell ends the speech. Frees the playlist. Safe to call repeatedly. */
   stop(): void {
     if (this.pl.loaded) {

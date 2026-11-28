@@ -30,6 +30,7 @@ jest.mock('expo-audio', () => ({
 jest.mock('expo-speech', () => ({ speak: () => {}, stop: () => {} }))
 
 import { VoiceOutputExpo } from '../VoiceOutputExpo'
+import { replaceSinks } from '@diagnostics/logger'
 
 interface FakePlayer {
   duration: number
@@ -165,6 +166,77 @@ describe('a bell that is still ringing when the screen frees its audio', () => {
     // The old bell was freed; none of the new players was.
     expect(h.freed).toContain(old)
     expect(h.freed).toHaveLength(warmed)
+  })
+})
+
+describe('the record of a spared bell', () => {
+  // Nobody is listening on a device. These two lines are how a capture says
+  // the closing bell rang out.
+  const bellLog = (): { message: string; fields: Record<string, unknown> }[] => {
+    const lines: { message: string; fields: Record<string, unknown> }[] = []
+    replaceSinks([
+      {
+        write: (record) => {
+          if (record.code !== 'workout.voice.bell') return
+          lines.push({
+            message: record.message,
+            fields: Object.fromEntries(
+              Object.entries(record.fields).map(([k, f]) => [k, f?.value]),
+            ),
+          })
+        },
+      },
+    ])
+    return lines
+  }
+  afterEach(() => replaceSinks([]))
+
+  it('says it was spared, and then that it was freed once it had rung', async () => {
+    const lines = bellLog()
+    const h = rig()
+    await h.output.preload({ light: true })
+    h.output.playAsset('bell')
+    h.advance(200)
+    h.output.release()
+    expect(lines).toEqual([
+      {
+        message: 'a ringing bell was spared at release',
+        fields: { sinceRungMs: 200, ringsForMs: BELL_MS - 200 },
+      },
+    ])
+    h.advance(BELL_MS)
+    expect(lines[1]).toEqual({
+      message: 'bell freed after its ring',
+      fields: { sinceRungMs: BELL_MS },
+    })
+    expect(lines).toHaveLength(2)
+  })
+
+  it('says nothing when no bell was ringing', async () => {
+    const lines = bellLog()
+    const h = rig()
+    await h.output.preload({ light: true })
+    h.output.playAsset('bell')
+    h.advance(BELL_MS + 1)
+    h.output.release()
+    expect(lines).toEqual([])
+  })
+})
+
+describe('what is sounding now', () => {
+  it('counts the players native reports as playing — for the QA return probe', async () => {
+    const h = rig()
+    await h.output.preload({ light: true })
+    expect(h.output.soundingNow()).toEqual({
+      pool: 0,
+      oneShots: 0,
+      clickScripts: 0,
+      metronome: false,
+    })
+    // Native restarted two of them behind the session's back.
+    ;(h.made[0] as unknown as { playing: boolean }).playing = true
+    ;(h.made[1] as unknown as { playing: boolean }).playing = true
+    expect(h.output.soundingNow().pool).toBe(2)
   })
 })
 

@@ -89,6 +89,7 @@ describe('parseArgs', () => {
       record: false,
       soundGate: 'fail',
       fault: null,
+      script: null,
       jobs: null,
     })
   })
@@ -137,9 +138,18 @@ describe('parseArgs', () => {
       record: false,
       soundGate: 'fail',
       fault: null,
+      script: null,
       jobs: null,
     })
   })
+  it('takes a scripted drive by name, and only one it knows', () => {
+    expect(parseArgs(['--script', 'pause']).script).toBe('pause')
+    expect(parseArgs(['--script=away']).script).toBe('away')
+    expect(() => parseArgs(['--script', 'nap'])).toThrow(
+      /--script is one of pause, leave, away, not nap/,
+    )
+  })
+
   it('refuses what it does not know rather than running something else', () => {
     expect(() => parseArgs(['--first-round-only'])).toThrow(/unknown argument: --first-round-only/)
     expect(() => parseArgs(['--vocab', 'french'])).toThrow(/numbers, techniques or both/)
@@ -313,6 +323,29 @@ describe('driveVerdict', () => {
       const late = { hard: [], soft: ['2 ring(s) were painted more than 100 ms after their time'] }
       expect(withRings(late).verdict).toBe('WARN')
       expect(withRings({ hard: [], soft: [] }, 1).verdict).toBe('FAIL')
+    })
+  })
+
+  describe('on a scripted drive', () => {
+    const withScript = (scripted, verifyExit = 0) =>
+      driveVerdict({ drive: drive(), verifyExit, hostSha: 'abc1234', nonce: 'n-1', scripted })
+
+    it('fails a drive that did not show what a scripted drive must', () => {
+      const clickInRest = {
+        hard: [
+          'the click was started 1 time(s) outside a round — first: in the rest after round 1',
+        ],
+        soft: [],
+      }
+      expect(withScript(clickInRest)).toEqual({ verdict: 'FAIL', reasons: clickInRest.hard })
+    })
+    it('warns on what the log cannot prove was heard', () => {
+      const retaken = { hard: [], soft: ['the rest line was taken up again after it had finished'] }
+      expect(withScript(retaken)).toEqual({ verdict: 'WARN', reasons: retaken.soft })
+    })
+    it('cannot rescue a drive the correlator failed, and says nothing of a plain drive', () => {
+      expect(withScript({ hard: [], soft: [] }, 1).verdict).toBe('FAIL')
+      expect(withScript(null)).toEqual({ verdict: 'PASS', reasons: [] })
     })
   })
 

@@ -33,6 +33,7 @@
  * has a `module` to play, a tool's may not.
  */
 import type { CueInstance } from '../programs/CueTimeline'
+import { fnv1a32 } from '../programs/timelineHash'
 import { callDispatchAtMs, leadInDispatchAtMs, type CallVocabulary } from './callPlacement'
 import { motifOf } from './callSlot'
 
@@ -187,4 +188,26 @@ export function planRoundCoachSchedule<C extends CoachClip>(args: {
     (a, b) => a.dispatchAtMs - b.dispatchAtMs,
   )
   return { entries, calledCueIds: new Set(survivors.map((call) => call.cueId)) }
+}
+
+/**
+ * A fingerprint of a round's plan: every call and lead-in, in order — which
+ * clip, when it is due, how long it is.
+ *
+ * The timeline hash (`timelineHash.ts`) says two builds agree about the
+ * RINGS. It does not cover the clips: a call re-recorded shorter is sent
+ * later, to end the same breath before its ring, and the timeline hash does
+ * not move. So a capture and a manifest can share a timeline and still
+ * disagree about every call time in it — September's tablet captures do,
+ * against today's manifests. The runner logs this at the start of each
+ * round, and a manifest carries it, so a judge can tell "this build planned
+ * something else" from "this build did not do what it planned".
+ *
+ * `p1:` names what is hashed; change that and the prefix changes.
+ */
+export function coachPlanHash(entries: readonly PlannedCoachEntry<CoachClip>[]): string {
+  const text = entries
+    .map((entry) => `${entry.kind}|${entry.slot}|${entry.dispatchAtMs}|${entry.clip.durationMs}`)
+    .join('\n')
+  return `p1:${fnv1a32(text).toString(16).padStart(8, '0')}`
 }

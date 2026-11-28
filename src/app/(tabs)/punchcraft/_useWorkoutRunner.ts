@@ -73,7 +73,7 @@ import type { TokenVisualState } from '@components/workout/tokenVisuals'
 import type { CueView } from '@components/workout/CueStage'
 import { logger, safe } from '@diagnostics/logger'
 import { VizForensics, type VizRecord } from '@diagnostics/vizForensics'
-import { planRoundCoachSchedule } from '@domain/coach/roundCoachSchedule'
+import { coachPlanHash, planRoundCoachSchedule } from '@domain/coach/roundCoachSchedule'
 import { CueAnnouncer, deliveryForCadence } from '@domain/coach/CueAnnouncer'
 import { selectPerformanceState } from '@domain/coach/performanceState'
 import { AUDIO_PRIORITY, type VoiceOutputPort } from '@domain/coach/VoiceOutputPort'
@@ -269,9 +269,16 @@ function toSessionPhaseEvent(
   }
 }
 
+/**
+ * Who asked for a pause: the athlete (the Pause control), a QA script, or
+ * the app leaving the front. It goes in the log with the pause, so that a
+ * capture can be read for what happened to it.
+ */
+export type PauseReason = 'athlete' | 'script' | 'away'
+
 export interface WorkoutRunner {
   start(): void
-  pause(): void
+  pause(reason?: PauseReason): void
   resume(): void
   emergencyStop(): void
   skipCue(): void
@@ -540,6 +547,8 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
 
   const engineRef = useRef<CueEngine | null>(null)
   const sessionRef = useRef<WorkoutSessionClock | null>(null)
+  /** Who asked for the pause now in force — read by the boundary log. */
+  const pauseReasonRef = useRef<PauseReason>('athlete')
   const currentRef = useRef<CueRenderState | null>(null)
   const nextRef = useRef<CueRenderState | null>(null)
   /** The round ran out of scheduled cues — free work until the bell (M2). */
@@ -721,6 +730,16 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         vocabulary,
         findCall: (motif) => findCallClip(motif, vocabulary, discipline),
         findLeadIn: (slot) => findClickScript(slot, vocabulary),
+      })
+      // What this round is about to do, on the record before it does it:
+      // how many of each, and a fingerprint of all of it. Logged again if
+      // the plan is rebuilt mid-round (a vocabulary flip).
+      logger.info('workout.round.plan', 'round coach plan', {
+        roundIndex: safe(roundIndex),
+        vocabulary: safe(vocabulary),
+        leadIns: safe(plan.entries.filter((entry) => entry.kind === 'lead-in').length),
+        calls: safe(plan.entries.filter((entry) => entry.kind === 'call').length),
+        planHash: safe(coachPlanHash(plan.entries)),
       })
       leadInScheduleRef.current = {
         roundIndex,
@@ -1559,8 +1578,12 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         }
         logger.info('workout.round.boundary', 'session phase boundary', {
           transition: safe(transition.type),
+          // The boundary's OWN round where it carries one. A tick that
+          // crosses several boundaries applies them one after another, and
+          // the session's round by then is the last one's: the rest that
+          // closed round 1 was logged as round 2's (N-28).
           roundIndex: safe(
-            transition.type === 'work-entered'
+            'roundIndex' in transition
               ? transition.roundIndex
               : (sessionRef.current?.snapshot()?.roundIndex ?? -1),
           ),
@@ -1570,6 +1593,17 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
           // sink prints fields only — a record's own timestamp never reaches
           // logcat.
           monotonicTimeMs: safe(clock.now()),
+          // A pause says what it is holding and who asked for it. The work
+          // clock above is frozen through a pause, and in a held rest it is
+          // the round's last reading — so without this a reader cannot tell
+          // a paused round from a paused rest, or a tap from the app going
+          // away.
+          ...(transition.type === 'paused'
+            ? {
+                heldPhase: safe(sessionRef.current?.snapshot()?.heldPhase ?? null),
+                reason: safe(pauseReasonRef.current),
+              }
+            : {}),
         })
         switch (transition.type) {
           case 'work-entered': {
@@ -2146,10 +2180,25 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
                   'workout.clickScript.skipped',
                   'lead-in window expired before the lane freed',
                   {
+                    kind: safe('lead-in'),
                     slot: safe(entry.slot),
+                    dispatchAtMs: safe(entry.dispatchAtMs),
                     workElapsedMs: safe(snapshot.workElapsedMs),
                   },
                 )
+              } else if (entry.kind === 'call') {
+                // Routine, and still on the record: without it a capture
+                // cannot tell a call the coach chose to drop from one that
+                // was never sent, and a check of each call by name would
+                // have to call both "missing". `info`, not `warn`: with the
+                // coach in Minimal every call of the round comes this way.
+                logger.info('workout.clickScript.skipped', 'call dropped: its bar had started', {
+                  kind: safe('call'),
+                  slot: safe(entry.slot),
+                  dispatchAtMs: safe(entry.dispatchAtMs),
+                  workElapsedMs: safe(snapshot.workElapsedMs),
+                  reason: safe(mayCall ? 'window-passed' : 'coach-silent'),
+                })
               }
               continue
             }
@@ -2306,7 +2355,8 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         applyTransitions(sessionRef.current?.start() ?? [])
         pushStore(true)
       },
-      pause: () => {
+      pause: (reason = 'athlete') => {
+        pauseReasonRef.current = reason
         applyTransitions(sessionRef.current?.pause() ?? [])
         pushStore(true)
       },

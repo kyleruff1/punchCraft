@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { WEB_CAPTURE_TAG } from '../logcat.mjs'
-import { analyze, fitWorkAxis, NotATabletCapture, OBSERVER_ONSET_SKEW_MS, renderReport, roundWindows } from '../observed-timing.mjs'
+import { analyze, CaptureHoldsAPause, fitWorkAxis, NotATabletCapture, OBSERVER_ONSET_SKEW_MS, renderReport, roundWindows } from '../observed-timing.mjs'
 
 const PID = '( 8286)'
 // The REAL ConsoleSink shape (src/diagnostics/logger.ts), copied from a
@@ -532,6 +532,32 @@ describe('report', () => {
     expect(md).toContain('| call/1-2 | 3 | numbers | 250 | 140 | 140 (min (n=3, too few for a p5)) | 140 | 140 | 110 |')
     expect(md).toContain('floor 150 ms · **at or past the punch: 0** · under floor 3/3 (100%)')
     expect(md).toContain('build: release · sha abc1234')
+  })
+})
+
+describe('a capture in which the workout was paused', () => {
+  // The tablet's own capture, with one pause logged in it.
+  const paused = () =>
+    [
+      capture(),
+      "08-31 10:00:30.000 I/ReactNativeJS( 8286): '[INFO] workout.round.boundary', 'session phase boundary', { transition: 'paused',",
+      '08-31 10:00:30.000 I/ReactNativeJS( 8286):   roundIndex: 0,',
+      '08-31 10:00:30.000 I/ReactNativeJS( 8286):   workElapsedMs: 30000,',
+      "08-31 10:00:30.000 I/ReactNativeJS( 8286):   monotonicTimeMs: 130000 }",
+      '',
+    ].join('\n')
+
+  it('is declined whole: the analyzer cannot read a pause, and says so', () => {
+    expect(() => analyze(paused(), CONSTANTS)).toThrow(CaptureHoldsAPause)
+    expect(() => analyze(paused(), CONSTANTS)).toThrow(/holds 1 pause\(s\) of the workout, and observed-timing cannot read one/)
+  })
+
+  it('is declined the way a capture from another machine is, so one handler serves both', () => {
+    expect(() => analyze(paused(), CONSTANTS)).toThrow(NotATabletCapture)
+  })
+
+  it('is still analyzed with no pause in it', () => {
+    expect(() => analyze(capture(), CONSTANTS)).not.toThrow()
   })
 })
 

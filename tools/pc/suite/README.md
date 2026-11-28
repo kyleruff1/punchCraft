@@ -166,6 +166,38 @@ Each must FAIL, on its own rule. `late-rings` holds back animation frames
 only: stalling the whole page would delay the calls with the rings and prove
 nothing about either.
 
+## Drives that do what an athlete does
+
+A plain drive starts a workout and lets it run. `--script` makes the app do
+to itself what an athlete does (`tools/analysis/drive-scripts.mjs`):
+
+```
+npm run pc:suite -- --only quick-one-two --script pause   pauses in the countdown, five in the round (one in its last 20 ms), two in the rest
+npm run pc:suite -- --only quick-one-two --script leave   the whole workout, then out by Exit 300 ms into the last bell
+npm run pc:suite -- --only quick-one-two --script away    the page sent away mid-round and mid-rest for 20 s each, and brought back
+```
+
+The steps travel on the QA link and run from timers inside the app, off the
+50 ms tick grid. Away is the driver's: another tab in front, then the page
+frozen through the browser's debugger, so no timer fires until it is back.
+Every scripted drive plays the click aloud (`click=1`): it is muted by
+default, and a muted click builds no loop to judge.
+
+A scripted drive is held to what it must show (`tools/analysis/scripted-drive.mjs`,
+from the log) — the script ran; each pause takes out of the round what it
+lasted; the click is started only in work, and in its place in the beat;
+nothing is sent or starts to sound while paused; time away is not counted,
+and on return the workout is paused and silent; the last bell is spared and
+freed after its ring. And by ear (`sound.mjs`, `click.mjs`): a spoken clip
+nothing in the log started, a clip sounding on into a pause, the click
+outside a round or off the rings. **On today's build they fail** — that is
+what they were written to show (the findings doc, §3k). A pause nothing
+resumes ends the drive with that reason.
+
+The same scripts run on a device: `verify-suite --script=<name>`, and so
+`emu:suite -- --script=<name>`, where away is Home and then the app opened
+again from the launcher.
+
 ## The device reference
 
 `device-reference/*.json` is each workout as a native build's suite captures

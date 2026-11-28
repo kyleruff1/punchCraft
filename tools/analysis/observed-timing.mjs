@@ -304,13 +304,21 @@ export function parseTokenDue(text) {
 }
 
 export function parseBoundaries(text) {
-  return recordsWithTag(text, 'workout.round.boundary').map(({ ts, body }) => ({
-    ts,
-    transition: extractField(body, 'transition'),
-    roundIndex: numField(body, 'roundIndex'),
-    workElapsedMs: numField(body, 'workElapsedMs'),
-    monotonicTimeMs: numField(body, 'monotonicTimeMs'),
-  }))
+  return recordsWithTag(text, 'workout.round.boundary').map(({ ts, body }) => {
+    // What a pause is holding, and who asked for it: on a `paused` record
+    // only, so every other record reads exactly as it always has.
+    const heldPhase = extractField(body, 'heldPhase')
+    const reason = extractField(body, 'reason')
+    return {
+      ts,
+      transition: extractField(body, 'transition'),
+      roundIndex: numField(body, 'roundIndex'),
+      workElapsedMs: numField(body, 'workElapsedMs'),
+      monotonicTimeMs: numField(body, 'monotonicTimeMs'),
+      ...(heldPhase !== undefined ? { heldPhase } : {}),
+      ...(reason !== undefined ? { reason } : {}),
+    }
+  })
 }
 
 export function parseBuild(text) {
@@ -415,9 +423,18 @@ export function roundWindows(boundaries, tokenDue = []) {
     // The round ends at whichever comes first: the next round, or the next
     // boundary that is not this same round opening. With every boundary
     // present that is the round's own rest-entered, exactly as before.
+    //
+    // A pause and its resume are boundaries too, and neither ends a round:
+    // the round goes on after them. Counting them as an end closed the
+    // window at the first pause, and every dispatch after it then fell in
+    // no round and was dropped without a word.
     const nextStart = starts[i + 1]?.startMs ?? Number.POSITIVE_INFINITY
     const nextBoundary = sorted.find(
-      (x) => x.monotonicTimeMs > s.startMs && (x.transition !== 'work-entered' || x.roundIndex !== s.roundIndex),
+      (x) =>
+        x.monotonicTimeMs > s.startMs &&
+        x.transition !== 'paused' &&
+        x.transition !== 'resumed' &&
+        (x.transition !== 'work-entered' || x.roundIndex !== s.roundIndex),
     )
     return {
       roundIndex: s.roundIndex,
@@ -492,9 +509,39 @@ export class NotATabletCapture extends Error {
   }
 }
 
+/**
+ * A capture in which the workout was paused, handed to an analyzer that
+ * cannot read a pause.
+ *
+ * Everything here assumes a round runs unbroken: one offset per round turns
+ * the round's clock into the app's, a ceremony's end is its start plus its
+ * stated length, and a clip that stops short was cut. The app's own
+ * observer assumes it too — it closes a play the moment it pauses. With a
+ * pause in the capture every one of those would be wrong, quietly: the
+ * first thing this file did with one was drop every dispatch after it.
+ *
+ * The correlator, the ring check and the PC suite do read a pause
+ * (`pauses.mjs`). This does not, so it says so and judges nothing, as it
+ * does for a capture the tablet did not write. A subclass of that refusal,
+ * so whatever already handles one handles both.
+ */
+export class CaptureHoldsAPause extends NotATabletCapture {
+  constructor(pauses) {
+    super('android')
+    this.message =
+      `this capture holds ${pauses} pause(s) of the workout, and observed-timing cannot read one: ` +
+      "it fits one offset per round and takes a ceremony's end from its start, and a pause breaks both. " +
+      'Nothing is reported and no constant is proposed from it. The correlator and the ring check do read a pause.'
+    this.name = 'CaptureHoldsAPause'
+    this.pauses = pauses
+  }
+}
+
 export function analyze(text, constants = null) {
   const platform = capturePlatform(text)
   if (platform !== 'android') throw new NotATabletCapture(platform)
+  const pauses = parseBoundaries(text).filter((b) => b.transition === 'paused').length
+  if (pauses > 0) throw new CaptureHoldsAPause(pauses)
   const plays = parsePlays(text)
   // The ONLY place the skew is applied. Downstream, `onsetMs` is corrected and
   // `onsetMsRaw` is the status event; nothing else ever adds the constant.

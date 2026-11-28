@@ -44,7 +44,7 @@
 const FNV_PRIME = 0x01000193 // 2^24 + 2^8 + 0x93
 const FNV_OFFSET_BASIS = 0x811c9dc5 // 2166136261
 
-function fnv1a32(bytes: string): number {
+export function fnv1a32(bytes: string): number {
   let hash = FNV_OFFSET_BASIS
   for (let i = 0; i < bytes.length; i += 1) {
     hash ^= bytes.charCodeAt(i)

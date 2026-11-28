@@ -36,6 +36,37 @@ describe('parseQaRunParams', () => {
     })
   })
 
+  it('reads a script, and refuses the link for one it cannot read', () => {
+    const r = parseQaRunParams({ workout: 'body-work', script: 'work~1~20030~3000,exit~300' })
+    expect(r.ok && r.request.script).toEqual([
+      { kind: 'work', round: 1, atMs: 20_030, holdMs: 3_000 },
+      { kind: 'exit', afterMs: 300 },
+    ])
+    const bad = parseQaRunParams({ workout: 'body-work', script: 'work~1~20030' })
+    // Refused outright: a drive that ran with half a script would be judged
+    // as if it had run the whole of it.
+    expect(bad).toEqual({
+      ok: false,
+      errors: ["script: 'work~1~20030': expected work~<round>~<at ms>~<hold ms>"],
+    })
+    const none = parseQaRunParams({ workout: 'body-work', script: '' })
+    expect(none.ok && 'script' in none.request).toBe(false)
+  })
+
+  it('reads the click switch, and carries it only when it is on', () => {
+    const on = parseQaRunParams({ workout: 'body-work', click: '1' })
+    expect(on.ok && on.request.click).toBe(true)
+    // Off and absent are the same request: the athlete's own setting stands.
+    const off = parseQaRunParams({ workout: 'body-work', click: '0' })
+    expect(off.ok && 'click' in off.request).toBe(false)
+    const absent = parseQaRunParams({ workout: 'body-work' })
+    expect(absent.ok && 'click' in absent.request).toBe(false)
+    expect(parseQaRunParams({ workout: 'body-work', click: 'loud' })).toEqual({
+      ok: false,
+      errors: ["click: expected a boolean, got 'loud'"],
+    })
+  })
+
   it('defaults: numbers vocabulary, no sim, no autostart, flag untouched', () => {
     const r = parseQaRunParams({ workout: 'three-round-fundamentals' })
     expect(r).toEqual({

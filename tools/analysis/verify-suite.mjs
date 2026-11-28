@@ -64,10 +64,20 @@ import {
   waitForUiTarget,
 } from './drive-workout-first-round.mjs'
 import { ceremoniesText } from './ceremonies.mjs'
+import {
+  SCRIPT_NAMES,
+  absenceOpening,
+  driveScript,
+  endsOnAPause,
+  lingeringPause,
+  scriptedDriveEnd,
+} from './drive-scripts.mjs'
 import { EMULATOR_PLATFORM, boolField, capturePlatform, extractField, recordsWithTag } from './logcat.mjs'
 import { renderObservedTable, summarizeObserved } from './observed-summary.mjs'
 import { fitWorkAxis, parseBoundaries, parseTokenDue } from './observed-timing.mjs'
+import { workAxisSegments } from './pauses.mjs'
 import { ringReportFromLogcat, ringVerdict } from './rings.mjs'
+import { scriptedDriveReport, scriptedDriveText, scriptedDriveVerdict } from './scripted-drive.mjs'
 import { parseLogcat } from './verify-first-round.mjs'
 
 // `import.meta.url` is null under jest's CommonJS transform (cwd = repo root there).
@@ -138,6 +148,7 @@ export function parseArgs(argv) {
     else if (a === '--tap-fallback') args.tapFallback = true
     else if (a === '--keep-volume') args.keepVolume = true
     else if (a.startsWith('--out=')) args.out = a.slice('--out='.length)
+    else if (a.startsWith('--script=')) args.script = a.slice('--script='.length)
     else if (a.startsWith('--timing-gate=')) args.timingGate = a.slice('--timing-gate='.length)
     else if (a.startsWith('--rings-gate=')) args.ringsGate = a.slice('--rings-gate='.length)
     else if (a === '--part') args.part = true
@@ -159,6 +170,12 @@ export function parseArgs(argv) {
   }
   if (!args.all && args.only.length === 0) {
     throw new Error('Pass --all or --only=<id,...>')
+  }
+  if (args.script !== undefined && !SCRIPT_NAMES.includes(args.script)) {
+    throw new Error(`--script must be one of ${SCRIPT_NAMES.join(', ')}, got '${args.script}'`)
+  }
+  if (args.script !== undefined && args.firstRoundOnly) {
+    throw new Error('--script decides how far a drive runs; drop --first-round-only')
   }
   args.launch ??= args.expectRelease ? 'cold' : 'warm'
   if (!['cold', 'warm'].includes(args.launch)) throw new Error(`--launch must be cold or warm`)
@@ -188,9 +205,9 @@ export function buildRunUrl(run) {
  * `/qa/run?…` as a page. The same route reads both, and the two drives are
  * only comparable if they asked it for the same thing.
  *
- * @param {{ workout: string, vocab: string, sim?: string, simForce?: boolean, simBpm?: number, nonce: string }} run
+ * @param {{ workout: string, vocab: string, sim?: string, simForce?: boolean, simBpm?: number, nonce: string, script?: string, click?: boolean }} run
  */
-export function runQuery({ workout, vocab, sim, simForce, simBpm, nonce }) {
+export function runQuery({ workout, vocab, sim, simForce, simBpm, nonce, script, click }) {
   const params = [
     ['workout', workout],
     ['vocab', vocab],
@@ -199,6 +216,10 @@ export function runQuery({ workout, vocab, sim, simForce, simBpm, nonce }) {
     ...(simBpm !== undefined ? [['simBpm', String(simBpm)]] : []),
     ['autostart', '1'],
     ['nonce', nonce],
+    // What the drive does to itself after Hit It (`drive-scripts.mjs`).
+    ...(script ? [['script', script]] : []),
+    // The click aloud for this run: muted, the app builds no loop to judge.
+    ...(click ? [['click', '1']] : []),
   ]
   return params.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')
 }
@@ -236,6 +257,37 @@ export function budgetMs(manifest, { firstRoundOnly = false } = {}) {
     ? schedule[0].workMs
     : schedule.reduce((sum, r) => sum + r.workMs + r.restMs, 0)
   return WALKOUT_ALLOWANCE_MS + planned + END_SLACK_MS
+}
+
+/**
+ * What one drive will do: its script if it has one, how far it runs, its
+ * budget and its link. The drive and the dry run both read it from here.
+ *
+ * A script decides how far its drive runs — round 1 and the rest after it,
+ * to the bell of round 2, or the whole workout — and the time it holds the
+ * workout paused is time the drive takes.
+ *
+ * @param {{ workoutId: string, vocab: string }} job
+ * @param {any} manifest
+ * @param {{ script?: string, firstRoundOnly: boolean, sim: string, simForce: boolean, simBpm?: number }} args
+ * @param {string} nonce
+ */
+export function planDrive(job, manifest, args, nonce) {
+  const scripted = args.script ? driveScript(args.script, manifest) : null
+  const wholeWorkout = scripted ? scripted.wholeWorkout : !args.firstRoundOnly
+  const firstRest = scripted && !scripted.wholeWorkout ? (manifest.scheduleMs?.[0]?.restMs ?? 0) : 0
+  const budget = budgetMs(manifest, { firstRoundOnly: !wholeWorkout }) + firstRest + (scripted?.holdsMs ?? 0)
+  const url = buildRunUrl({
+    workout: job.workoutId,
+    vocab: job.vocab,
+    sim: args.sim,
+    simForce: args.simForce,
+    simBpm: args.simBpm,
+    nonce,
+    script: scripted?.steps ?? '',
+    click: scripted?.click === true,
+  })
+  return { scripted, wholeWorkout, budget, url }
 }
 
 /** `cmd media_session volume --stream 3 --get` → { level, min, max } or null. */
@@ -387,9 +439,12 @@ export function isEmulatorDevice({ serial, qemu, characteristics } = {}) {
  * analyzer is not run at all — the drive keeps its correlator verdict, and
  * the summary shows the work axis in its place.
  */
-export function timingRefusal({ platform, deviceIsEmulator }) {
+export function timingRefusal({ platform, deviceIsEmulator, pauses = 0 }) {
   if (deviceIsEmulator || platform === EMULATOR_PLATFORM) return 'the device is an emulator, and an emulator on this PC is a PC'
   if (platform !== 'android') return `the capture was written on "${platform}", not on the tablet`
+  // The tablet's own, and still not judged: the analyzer cannot read a
+  // pause (`CaptureHoldsAPause`). The correlator and the ring check can.
+  if (pauses > 0) return `the workout was paused ${pauses} time(s), and the timing analyzer cannot read a pause`
   return null
 }
 
@@ -405,10 +460,23 @@ export function timingRefusal({ platform, deviceIsEmulator }) {
  * clock early).
  */
 export function workAxisLines(logcatText) {
-  const fit = fitWorkAxis(parseTokenDue(logcatText), parseBoundaries(logcatText))
+  const tokens = parseTokenDue(logcatText)
+  const boundaries = parseBoundaries(logcatText)
+  const fit = fitWorkAxis(tokens, boundaries)
+  // A round with a pause in it has a stretch of work either side, each with
+  // its own offset; one spread over the round would be the pause's length.
+  const segments = workAxisSegments(tokens, boundaries)
   return [...fit.values()]
     .sort((a, b) => a.roundIndex - b.roundIndex)
-    .map((r) => `round ${r.roundIndex}: ${r.n} ring tokens place the work clock (spread ${r.spreadMs} ms) · boundary record ${r.disagreementMs ?? '—'} ms after its zero`)
+    .map((r) => {
+      const stretches = segments.get(r.roundIndex) ?? []
+      if (stretches.length <= 1) {
+        return `round ${r.roundIndex}: ${r.n} ring tokens place the work clock (spread ${r.spreadMs} ms) · boundary record ${r.disagreementMs ?? '—'} ms after its zero`
+      }
+      const first = stretches[0]
+      const opened = first.offsetMs !== null && r.boundaryOffsetMs !== null ? Math.round(Math.abs(first.offsetMs - r.boundaryOffsetMs) * 10) / 10 : null
+      return `round ${r.roundIndex}: paused ${stretches.length - 1} time(s) — ${r.n} ring tokens place the work clock in ${stretches.length} stretches (spread at most ${Math.max(...stretches.map((s) => s.spreadMs))} ms) · boundary record ${opened ?? '—'} ms after its zero`
+    })
 }
 
 /**
@@ -645,6 +713,23 @@ export function renderSummaryMd(rows, meta) {
     lines.push('')
     for (const r of ringRows) for (const finding of r.ringFindings) lines.push(`- **${r.workoutId} (${r.vocab})** — ${finding}`)
   }
+  const scriptRows = rows.filter((r) => r.script)
+  if (scriptRows.length > 0) {
+    lines.push('')
+    lines.push('### Scripted drives')
+    lines.push('')
+    lines.push(
+      'Each drive did to itself what an athlete does — paused between two ticks, left inside the last bell, went away and came back — and is held to what that must show (`tools/analysis/scripted-drive.mjs`). ' +
+        'All of it is read from the app’s own log; what can only be heard is the PC suite’s.',
+    )
+    lines.push('')
+    for (const r of scriptRows) {
+      const said = r.script.report ? scriptedDriveText(r.script.report) : 'not judged: the drive never reached a round'
+      lines.push(`- **${r.workoutId} (${r.vocab})** — ${r.script.name}: ${said}`)
+      for (const finding of r.script.hard) lines.push(`  - ${finding}`)
+      for (const finding of r.script.soft) lines.push(`  - (soft) ${finding}`)
+    }
+  }
   const hardRows = rows.filter((r) => (r.timingHard?.length ?? 0) > 0)
   if (hardRows.length > 0) {
     lines.push('')
@@ -757,16 +842,8 @@ async function driveOne(ctx, job, attempt = 1) {
   ensureDir(dir)
   const manifestPath = join(MANIFESTS_DIR, job.manifestFile)
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-  const budget = budgetMs(manifest, { firstRoundOnly: args.firstRoundOnly })
   const nonce = `suite-${ctx.suiteId}-${job.dirName}-${attempt}`
-  const url = buildRunUrl({
-    workout: job.workoutId,
-    vocab: job.vocab,
-    sim: args.sim,
-    simForce: args.simForce,
-    simBpm: args.simBpm,
-    nonce,
-  })
+  const { scripted, wholeWorkout, budget, url } = planDrive(job, manifest, args, nonce)
   const startedAt = Date.now()
   const row = {
     workoutId: job.workoutId,
@@ -793,6 +870,8 @@ async function driveOne(ctx, job, attempt = 1) {
     timingRefusal: null,
     /** The work-axis lines shown in its place. */
     workAxis: null,
+    /** A scripted drive: its name, its steps, and what it showed (`scripted-drive.mjs`); null for a plain drive. */
+    script: scripted ? { name: scripted.name, steps: scripted.steps, report: null, hard: [], soft: [] } : null,
     /** How many of the manifest's rounds the correlator judged: "3 of 3 rounds". */
     roundsJudged: null,
     /** How many of the ceremonies it judged were as planned: "7 of 7 ceremonies". */
@@ -956,6 +1035,16 @@ async function driveOne(ctx, job, attempt = 1) {
       fail('countdown never entered')
       return finish()
     }
+    if (scripted) {
+      slog(`   countdown entered — script ${scripted.name}: ${scripted.steps}${scripted.away.length > 0 ? ` · away ${scripted.away.length}×` : ''} (cap ${Math.round(budget / 1000)}s)`)
+      const outcome = await runScripted({ dir, deviceId, scripted, budget, slog })
+      if (outcome.reason) fail(outcome.reason)
+      else if (outcome.ended === 'cancelled') fail('workout cancelled on the device')
+      else slog(`   scripted drive ended at ${outcome.ended} after ${Math.round(outcome.elapsedMs / 1000)}s`)
+      await sleep(GRACE_MS)
+      row.audioTracks.end = audioTrackReading(deviceId, `${job.workoutId}-end`)
+      return finish()
+    }
     slog(`   countdown entered — running to ${args.firstRoundOnly ? 'rest-entered' : 'completed'} (cap ${Math.round(budget / 1000)}s)`)
 
     const endNeedle = args.firstRoundOnly ? "transition: 'rest-entered'" : "transition: 'completed'"
@@ -1007,7 +1096,7 @@ async function driveOne(ctx, job, attempt = 1) {
           '--session',
           dir,
           // A reason is already set for a drive that timed out or was cancelled.
-          ...roundsArgument({ wholeWorkout: !args.firstRoundOnly, endedCleanly: row.reason === null }),
+          ...roundsArgument({ wholeWorkout, endedCleanly: row.reason === null }),
         ],
         { encoding: 'utf8', cwd: REPO_ROOT },
       )
@@ -1066,7 +1155,11 @@ async function driveOne(ctx, job, attempt = 1) {
       // proposals hidden: every figure in that report stands on a constant
       // measured on the tablet. The drive keeps its correlator verdict.
       const captureText = readFileSync(join(dir, 'logcat.txt'), 'utf8')
-      const refusal = timingRefusal({ platform: capturePlatform(captureText), deviceIsEmulator: ctx.deviceIsEmulator === true })
+      const refusal = timingRefusal({
+        platform: capturePlatform(captureText),
+        deviceIsEmulator: ctx.deviceIsEmulator === true,
+        pauses: parseBoundaries(captureText).filter((b) => b.transition === 'paused').length,
+      })
       if (refusal !== null) {
         row.timingVerdict = 'NOT JUDGED'
         row.timingRefusal = refusal
@@ -1115,12 +1208,82 @@ async function driveOne(ctx, job, attempt = 1) {
       slog(`   rings: ${ringsCell(rings)}${row.ringVerdict === 'PASS' ? '' : ` → ${row.ringVerdict}`}`)
       for (const finding of judged.hard) slog(`   RINGS: ${finding}`)
     }
+    // What a scripted drive must show, from the same capture. A drive that
+    // did not do what it was sent to do has shown nothing, whatever the
+    // other judges make of the workout it ran instead.
+    if (scripted && row.counters.workEntered > 0) {
+      const report = scriptedDriveReport(logcatText, { script: scripted.steps })
+      const judged = scriptedDriveVerdict(report, { absences: scripted.away.length })
+      writeFileSync(join(dir, 'script-report.json'), JSON.stringify({ ...report, verdict: judged }, null, 2) + '\n', 'utf8')
+      row.script = { ...row.script, report, hard: judged.hard, soft: judged.soft }
+      if (judged.hard.length > 0) row.verdict = worstVerdict(row.verdict, 'FAIL')
+      else if (judged.soft.length > 0) row.verdict = worstVerdict(row.verdict, 'WARN')
+      slog(`   script ${scripted.name}: ${scriptedDriveText(report)}`)
+      for (const finding of judged.hard) slog(`   SCRIPT: ${finding}`)
+      for (const finding of judged.soft) slog(`   script (soft): ${finding}`)
+    }
     slog(`   ${renderObservedTable(row.observed).split('\n')[0]}`)
     if (row.counters.redbox > 0) slog(`   WARN: ${row.counters.redbox} AndroidRuntime lines in the capture`)
     if ((row.audioTracks.end?.ours ?? 0) >= 40) slog(`   WARN: AudioTracks at end ${row.audioTracks.end.ours} — within reach of the ceiling (GH #356)`)
     row.elapsedMs = Date.now() - startedAt
     writeFileSync(join(dir, 'drive.json'), JSON.stringify(row, null, 2) + '\n', 'utf8')
     return row
+  }
+}
+
+/**
+ * How often a scripted drive reads the capture. An absence is timed from a
+ * bell the driver sees there, so while one is to come it looks four times a
+ * second; otherwise once, since a whole workout is megabytes of log.
+ */
+const SCRIPT_POLL_MS = 250
+const SCRIPT_IDLE_POLL_MS = 1_000
+
+/**
+ * Run a scripted drive to its end: read the capture as it grows, send the
+ * app away when an absence falls due and bring it back after, and give up
+ * on a pause nothing resumes.
+ *
+ * Away is Home, then the app opened again from the launcher, as a person
+ * does it — never the link again, which would stage a second run. An
+ * absence is timed from the moment the driver sees its bell in the capture,
+ * a quarter of a second at most after it is logged, and a pause nobody
+ * resumes is noticed within a second.
+ *
+ * @param {{ dir: string, deviceId: string, scripted: import('./drive-scripts.mjs').DriveScript, budget: number, slog: (line: string) => void }} drive
+ * @returns {Promise<{ ended: string | null, reason: string | null, elapsedMs: number }>}
+ */
+async function runScripted({ dir, deviceId, scripted, budget, slog }) {
+  const startedAt = Date.now()
+  const logPath = join(dir, 'logcat.txt')
+  const absences = scripted.away.map((absence) => ({ ...absence, dueAt: /** @type {number | null} */ (null), done: false }))
+  /** When the capture was first seen to end on a pause. */
+  let pausedSince = /** @type {number | null} */ (null)
+  for (;;) {
+    const boundaries = parseBoundaries(existsSync(logPath) ? readFileSync(logPath, 'utf8') : '')
+    const ended = scriptedDriveEnd(boundaries, scripted)
+    if (ended) return { ended, reason: null, elapsedMs: Date.now() - startedAt }
+    if (Date.now() - startedAt > budget) {
+      return { ended: null, reason: `timeout: the scripted drive did not end within ${Math.round(budget / 1000)}s`, elapsedMs: Date.now() - startedAt }
+    }
+    pausedSince = endsOnAPause(boundaries) ? (pausedSince ?? Date.now()) : null
+    const lingering = pausedSince === null ? null : lingeringPause(scripted, Date.now() - pausedSince)
+    if (lingering) return { ended: null, reason: lingering, elapsedMs: Date.now() - startedAt }
+    for (const absence of absences) {
+      if (absence.dueAt === null && absenceOpening(absence, boundaries)) absence.dueAt = Date.now() + absence.afterMs
+    }
+    const due = absences.find((a) => !a.done && a.dueAt !== null && Date.now() >= a.dueAt)
+    if (due) {
+      due.done = true
+      slog(`   away: Home, ${Math.round(due.afterMs / 1000)}s into ${due.phase === 'work' ? 'round' : 'the rest after round'} ${due.roundIndex + 1}, for ${Math.round(due.forMs / 1000)}s`)
+      adbShell('input keyevent KEYCODE_HOME', deviceId)
+      await sleep(due.forMs)
+      // Opened again from the launcher, which brings the task back as it was.
+      adbShell(`monkey -p ${PACKAGE} -c android.intent.category.LAUNCHER 1`, deviceId)
+      slog('   back: opened again from the launcher')
+      continue
+    }
+    await sleep(absences.some((a) => !a.done) ? SCRIPT_POLL_MS : SCRIPT_IDLE_POLL_MS)
   }
 }
 
@@ -1203,13 +1366,13 @@ async function main() {
   if (args.dryRun) {
     let total = 0
     console.log(`device: ${(() => { try { return pickDevice(args.device) } catch (e) { return `none (${e.message})` } })()}`)
-    console.log(`launch: ${args.launch} · vocab ${args.vocab} · sim ${args.sim}${args.simForce ? ' (forced)' : ''} · ${args.firstRoundOnly ? 'first round only' : 'full sessions'} · host sha ${hostSha}`)
+    console.log(`launch: ${args.launch} · vocab ${args.vocab} · sim ${args.sim}${args.simForce ? ' (forced)' : ''} · ${args.script ? `script ${args.script}` : args.firstRoundOnly ? 'first round only' : 'full sessions'} · host sha ${hostSha}`)
     console.log(`suite dir: ${suiteDir}`)
     for (const job of jobs) {
       const manifest = JSON.parse(readFileSync(join(MANIFESTS_DIR, job.manifestFile), 'utf8'))
-      const budget = budgetMs(manifest, { firstRoundOnly: args.firstRoundOnly })
+      const { budget, url } = planDrive(job, manifest, args, 'dry')
       total += budget
-      console.log(`  ${job.workoutId.padEnd(26)} ${job.vocab.padEnd(10)} budget ${String(Math.round(budget / 1000)).padStart(4)}s  ${buildRunUrl({ workout: job.workoutId, vocab: job.vocab, sim: args.sim, simForce: args.simForce, simBpm: args.simBpm, nonce: 'dry' })}`)
+      console.log(`  ${job.workoutId.padEnd(26)} ${job.vocab.padEnd(10)} budget ${String(Math.round(budget / 1000)).padStart(4)}s  ${url}`)
     }
     console.log(`${jobs.length} drives · worst-case wall time ${Math.round(total / 60_000)} min (budgets are caps; a clean drive ends at its last boundary)`)
     return 0

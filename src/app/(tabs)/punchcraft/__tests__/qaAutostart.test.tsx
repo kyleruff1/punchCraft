@@ -101,6 +101,7 @@ let mockIsFocused = true
 
 import LiveScreen from '../live'
 import { replaceSinks, type LogRecord } from '@diagnostics/logger'
+import { MetronomePlayer } from '@audio/MetronomePlayer'
 import { SimulatedPunchSource } from '@simulation/SimulatedPunchSource'
 import { simBpmForWorkout } from '@simulation/simPace'
 import { getSampleWorkout } from '@domain/workout/samples'
@@ -332,5 +333,41 @@ describe('QA auto-sim', () => {
       mounted.splice(mounted.indexOf(tree), 1)
     })
     expect(stopScript).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the click, on a QA run', () => {
+  // The click is off by default, and a muted click never reaches the loop
+  // player at all — so whether it was handed a loop is whether it is audible.
+  let startLoop: jest.SpyInstance
+
+  beforeEach(() => {
+    startLoop = jest.spyOn(MetronomePlayer.prototype, 'start')
+    act(() => {
+      useWorkoutStore.getState().selectSample('quick-one-two')
+    })
+  })
+  afterEach(() => startLoop.mockRestore())
+
+  /** Hit It, then on through the walkout to the first bell. */
+  const toTheFirstRound = (): void => {
+    render()
+    armed()
+    advance(100)
+    for (let i = 0; i < 400 && useLiveStore.getState().live.phase !== 'work'; i += 1) advance(100)
+    expect(useLiveStore.getState().live.phase).toBe('work')
+  }
+
+  it('is played aloud when the staged run asks for it, whatever the setting', () => {
+    stage({ workout: 'quick-one-two', click: true })
+    toTheFirstRound()
+    expect(startLoop).toHaveBeenCalledTimes(1)
+    expect(startLoop.mock.calls[0]?.[1]).toBeGreaterThan(0)
+  })
+
+  it('stays muted on a run that did not ask: the athlete’s setting stands', () => {
+    stage({ workout: 'quick-one-two' })
+    toTheFirstRound()
+    expect(startLoop).not.toHaveBeenCalled()
   })
 })

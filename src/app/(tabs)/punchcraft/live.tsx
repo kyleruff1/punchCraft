@@ -64,6 +64,8 @@ import { useQaStore } from '@state/useQaStore'
 import { logger, safe } from '@diagnostics/logger'
 import { simBpmForWorkout } from '@simulation/simPace'
 import { useLivePunchSource } from './_useLivePunchSource'
+import { useQaReturnProbe } from './_useQaReturnProbe'
+import { useQaScript } from './_useQaScript'
 import { useWorkoutRunner, type SessionEndOutcome } from './_useWorkoutRunner'
 import { useSharedTransportAnchor } from '@audio/useSharedTransportAnchor'
 import { SHARED_WORK_CLOCK_STOPPED, type SharedWorkClock } from '@domain/timing/SharedWorkClock'
@@ -355,7 +357,9 @@ export default function LiveScreen(): React.JSX.Element {
     voice,
     haptics,
     backdrop: backdropBus,
-    clickAudible: clickEnabled,
+    // A suite's drive can ask for the click aloud (`click=1`, QA mode only):
+    // muted, it builds no loop, and there is nothing to hold against the rings.
+    clickAudible: clickEnabled || qaRun?.click === true,
   })
 
   // THE missing wire (Kyle 2026-09-04: flipped the radio, "still running
@@ -784,6 +788,34 @@ export default function LiveScreen(): React.JSX.Element {
     }
   }, [sim, qaRun, live.phase, live.roundIndex, workout])
 
+  // What is sounding after the app has been away (`_useQaReturnProbe.ts`).
+  // QA drives only; it reads and logs, and changes nothing.
+  const qaEnabled = useQaStore((s) => s.enabled)
+  useQaReturnProbe({
+    enabled: qaEnabled && qaRun !== null,
+    phase: () => getLive().phase,
+    sounding: () => ({
+      ...output.soundingNow(),
+      walkout: introRef.current?.playing ?? false,
+      countdown: warnRef.current?.playing ?? false,
+      restLine: recoveryRef.current?.playing ?? false,
+    }),
+  })
+
+  // A QA script (`_useQaScript.ts`): pauses, resumes and the way out, each
+  // from a timer. Present only on a scripted drive, and only in QA mode —
+  // the route stages no script otherwise.
+  useQaScript({
+    steps: qaRun?.script,
+    phase: live.phase,
+    roundIndex: live.roundIndex,
+    pause: (reason) => runnerRef.current.pause(reason),
+    resume: () => runnerRef.current.resume(),
+    exit: () => {
+      if (!stopForExit()) router.back()
+    },
+  })
+
   const roundGoal = workout.schedule[Math.max(0, live.roundIndex)]?.targetPunches
 
   // The tab bar is hidden on this screen, so nothing holds the content off
@@ -998,7 +1030,7 @@ export default function LiveScreen(): React.JSX.Element {
           <Pressable
             accessibilityRole="button"
             disabled={live.phase === 'idle' || isOver}
-            onPress={runner.pause}
+            onPress={() => runner.pause()}
             style={[styles.control, (live.phase === 'idle' || isOver) && styles.controlDisabled]}
             testID="control-pause"
           >

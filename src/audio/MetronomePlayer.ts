@@ -255,6 +255,15 @@ export class MetronomePlayer {
     }
   }
 
+  /** Whether native reports the loop sounding right now; false if unreadable. */
+  get playing(): boolean {
+    try {
+      return this.playlist?.playing === true
+    } catch {
+      return false
+    }
+  }
+
   /**
    * Stop the click. The playlist is TORN DOWN, not paused — the next
    * `work-entered` restarts fresh on the downbeat so drift cannot

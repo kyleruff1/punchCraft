@@ -178,6 +178,11 @@ export class RoundWarningPlayer {
     }
   }
 
+  /** Whether native reports the countdown sounding right now. Read by the QA return probe only. */
+  get playing(): boolean {
+    return this.pl.playing
+  }
+
   /** The bell (or an exit) ends it. Safe to call repeatedly. */
   stop(): void {
     if (this.pl.loaded) {

@@ -5,7 +5,8 @@
 // when it was scheduled, and when the ring it leads is due. Joining the two
 // gives the one number the whole coach is built around, measured instead of
 // modelled: how long before its ring a call stopped sounding.
-import { fitWorkAxis, roundWindows } from '../../analysis/observed-timing.mjs'
+import { roundWindows } from '../../analysis/observed-timing.mjs'
+import { offsetAtWorkTime, pauseSpans, workAxisSegments } from '../../analysis/pauses.mjs'
 import { fieldsOf, recordsOf } from './capture.mjs'
 import {
   bellsAt,
@@ -15,14 +16,16 @@ import {
   isSilent,
   namedClips,
 } from './ceremonies.mjs'
+import { clickFindings, clickReport, placeOf } from './click.mjs'
 import { observerReport, renderObserver } from './observer.mjs'
-import { appStopTimes, clipKind, stopReasonOf } from './plays.mjs'
+import { appStopTimes, clipKind, clipName, sessionPauseTimes, stopReasonOf } from './plays.mjs'
 import { spread } from './stats.mjs'
 
 /**
  * @typedef {object} ElementPlay one call to `play()` on one element, and what followed it
  * @property {number} id the element
  * @property {number} playAtMs when `play()` was called
+ * @property {number | null} fromMs where the playhead was at the call: 0 for a clip from its top
  * @property {string} src the last part of the element's address
  * @property {ReturnType<typeof clipKind>} kind what it was playing, from that name
  * @property {number} volume the element's volume at the call (0 when muted)
@@ -64,6 +67,7 @@ export function playsFrom(events) {
       const play = {
         id: event.id,
         playAtMs: event.atMs,
+        fromMs: event.positionMs ?? null,
         src: event.src ?? '',
         kind: clipKind(event.src ?? ''),
         volume: event.volume ?? 1,
@@ -233,7 +237,7 @@ export function heardClips(records, plays) {
 export function clipTimings(records, clips) {
   const tokenDue = recordsOf(records, 'workout.cue.tokenDue').map(fieldsOf)
   const boundaries = recordsOf(records, 'workout.round.boundary').map(fieldsOf)
-  const fit = fitWorkAxis(tokenDue, boundaries)
+  const segments = workAxisSegments(tokenDue, boundaries)
   const windows = roundWindows(boundaries, tokenDue)
   const dispatches = recordsOf(records, 'workout.clickScript.dispatch').map(fieldsOf)
   return clips.map((clip) => {
@@ -253,9 +257,13 @@ export function clipTimings(records, clips) {
           (w) => dispatch.monotonicTimeMs >= w.startMs && dispatch.monotonicTimeMs < w.endMs,
         )
       : undefined
-    const offsetMs = round ? (fit.get(round.roundIndex)?.offsetMs ?? null) : null
-    const onPage = (workMs) =>
-      offsetMs === null || !Number.isFinite(workMs) ? null : workMs + offsetMs
+    // A moment on the round's clock, on the page's: by the stretch of work it
+    // falls in. A round with no pause is one stretch.
+    const onPage = (workMs) => {
+      if (!round || !Number.isFinite(workMs)) return null
+      const offsetMs = offsetAtWorkTime(segments, round.roundIndex, workMs)
+      return offsetMs === null ? null : workMs + offsetMs
+    }
     const ringDueMs = dispatch ? onPage(dispatch.firstNodeMs) : null
     const dueToSendMs = dispatch ? onPage(dispatch.dispatchAtMs) : null
     const heard = clip.firstSoundMs !== null && clip.lastSoundMs !== null
@@ -295,6 +303,24 @@ const brief = (clip) => ({
   stop: clip.stop ?? null,
 })
 
+/** What is spoken: a play of one of these that nothing in the log started is a voice from nowhere. */
+const SPOKEN = new Set(['intro', 'countdown', 'rest-line', 'lead-in', 'downloaded'])
+
+/**
+ * How long a clip may sound inside a pause of the workout before it is
+ * "sounding while paused". A clip the pause stopped has a tail: the element
+ * stops within a few milliseconds and the follower hears it out for about
+ * forty more.
+ */
+export const SOUND_IN_PAUSE_MS = 250
+
+/** How long a play sounded inside the stretch from `from` to `to`. */
+const soundedWithin = (play, from, to, endMs) =>
+  play.sound.reduce(
+    (sum, s) => sum + Math.max(0, Math.min(s.endMs ?? endMs, to) - Math.max(s.startMs, from)),
+    0,
+  )
+
 /**
  * What one drive sounded like, as numbers.
  *
@@ -310,21 +336,22 @@ export function soundReport(records, events, { floorMs, truncationMs }) {
   const ready = events.find((e) => e.type === 'tap-ready') ?? null
   const plays = playsFrom(events)
   const appStops = appStopTimes(records)
+  const pauses = sessionPauseTimes(records)
   const clips = clipTimings(records, heardClips(records, plays)).map((clip) => ({
     ...clip,
     /** Why its play stopped; null when no element answered the dispatch. */
-    stop: clip.play ? stopReasonOf(clip.play, { appStops, truncationMs }) : null,
+    stop: clip.play ? stopReasonOf(clip.play, { appStops, truncationMs, pauses }) : null,
   }))
   const claimed = new Set(clips.map((clip) => clip.play))
   // The clips the app plays by name — the bell above all — take their own
   // element plays out of "everything else".
-  const named = namedClips(records, plays, { claimed, appStops, truncationMs })
+  const named = namedClips(records, plays, { claimed, appStops, truncationMs, pauses })
   const boundaries = bellsAt(records, named)
   const place = (b) => ({ transition: b.transition, roundIndex: b.roundIndex })
   const otherNamed = named.filter((clip) => clip.asset !== 'bell')
   const nameOf = (clip) => ({ asset: clip.asset, stoppedShortMs: round1(clip.stoppedShortMs) })
   // The intro, each countdown and each rest line: several clips back to back.
-  const chains = ceremoniesOf(records, plays, { claimed, appStops, truncationMs })
+  const chains = ceremoniesOf(records, plays, { claimed, appStops, truncationMs, pauses })
   const ceremonies = ceremonyFindings(chains, boundaries, truncationMs)
   // The app's own timing of the same plays, held against these elements.
   const observer = observerReport(records, [
@@ -339,6 +366,11 @@ export function soundReport(records, events, { floorMs, truncationMs }) {
   // Everything else the page played. An element that never had a source is
   // not a play of anything.
   const others = plays.filter((play) => !claimed.has(play) && play.kind !== 'phantom')
+  // A voice nothing in the log started. Every spoken clip the app plays it
+  // says it plays; one left over was played by something that did not say.
+  const unaccounted = others.filter(
+    (play) => SPOKEN.has(play.kind) && play.volume > 0 && play.sound.length > 0,
+  )
   // A clip played at volume 0 was ducked on purpose; silence is what it is for.
   const audible = clips.filter((c) => c.volume > 0)
   // When the capture stopped: the last thing the page's log or the tap noted.
@@ -346,6 +378,21 @@ export function soundReport(records, events, { floorMs, truncationMs }) {
     0,
     ...[...records.map((r) => r.monoMs), ...events.map((e) => e.atMs)].filter(Number.isFinite),
   )
+  // What sounded while the workout was paused. A pause stops the coach, the
+  // ceremonies and the click; the one thing it may ring is the bell of a
+  // round it ended, and a bell is judged where bells are.
+  const pauseSpans_ = pauseSpans(recordsOf(records, 'workout.round.boundary').map(fieldsOf))
+  const inPause = plays
+    .filter((p) => p.volume > 0 && !['phantom', 'silence', 'bell'].includes(p.kind))
+    .map((play) => ({
+      play,
+      forMs: Math.max(
+        0,
+        ...pauseSpans_.map((s) => soundedWithin(play, s.from, Math.min(s.to, endMs), endMs)),
+      ),
+    }))
+    .filter((heardIn) => heardIn.forMs > SOUND_IN_PAUSE_MS)
+  const click = clickReport(records, plays)
   // Sent as the capture stopped. A drive ends three seconds into the next
   // round, and a call sent in its last instant has made no sound *yet* —
   // which is not a call that made no sound.
@@ -366,6 +413,10 @@ export function soundReport(records, events, { floorMs, truncationMs }) {
   // says so, and a run ends while something is still playing. A clip is cut
   // when nothing accounts for it — or when its own element was played again.
   const cutShort = audible.filter((c) => c.stop === 'unexplained' || c.stop === 'replayed')
+  // Stopped by a pause of the workout. A call or a lead-in is not taken up
+  // again on resume, so what was left of it was never said: not a cut — the
+  // app meant to stop it — and not nothing either.
+  const pausedShort = audible.filter((c) => c.stop === 'paused')
   const calls = heard.filter((c) => c.kind === 'call' && c.breathMs !== null)
   const leadIns = heard.filter((c) => c.kind === 'lead-in')
   const underFloor = calls.filter((c) => c.breathMs < floorMs)
@@ -385,6 +436,27 @@ export function soundReport(records, events, { floorMs, truncationMs }) {
       unfinished: unfinished.length,
       silent: silent.map(brief),
       cutShort: cutShort.map(brief),
+      // Only where there is one: a report of a drive with no pause reads as it always has.
+      ...(pausedShort.length > 0 ? { pausedShort: pausedShort.map(brief) } : {}),
+      ...(unaccounted.length > 0
+        ? {
+            unaccounted: unaccounted.map((play) => ({
+              clip: clipName(play.src),
+              kind: play.kind,
+              fromMs: play.fromMs === null ? null : round1(play.fromMs),
+              heardMs: round1(soundedWithin(play, 0, endMs, endMs)),
+            })),
+          }
+        : {}),
+      ...(inPause.length > 0
+        ? {
+            inPause: inPause.map(({ play, forMs }) => ({
+              clip: clipName(play.src),
+              kind: play.kind,
+              forMs: round1(forMs),
+            })),
+          }
+        : {}),
     },
     calls: {
       n: calls.length,
@@ -447,6 +519,8 @@ export function soundReport(records, events, { floorMs, truncationMs }) {
     length: { truncationMs, heardMinusStated: spread(heard.map((c) => c.heardMs - c.statedMs)) },
     /** The app's playback observer against the same elements (`observerReport`). Reported, not judged. */
     observer,
+    // The click, where the page played one (`click.mjs`): never on a plain drive.
+    ...(click ? { click } : {}),
     otherPlays: others.length,
     /** Those, by what they were: `{ bell: 3, silence: 6, … }`. */
     otherKinds: others.reduce(
@@ -534,6 +608,33 @@ export function renderSoundReport(report, title) {
     (c) =>
       `${named(c)} — ${cell(c.breathMs)} ms before its ring, sent ${cell(c.dispatchLateMs)} ms late`,
   )
+  list(
+    'Heard, and nothing in the log started them',
+    clips.unaccounted ?? [],
+    (c) =>
+      `${c.kind} ${c.clip} — heard for ${cell(c.heardMs)} ms, its playhead at ${cell(c.fromMs)} ms when it was played`,
+  )
+  list(
+    'Sounding while the workout was paused',
+    clips.inPause ?? [],
+    (c) => `${c.kind} ${c.clip} — for ${cell(c.forMs)} ms of a pause`,
+  )
+  if (report.click) {
+    const { click } = report
+    L.push(
+      '',
+      '## The click',
+      `${click.runs} start(s), ${click.passes} pass(es) of the loop · furthest from the round’s place at a start: ${cell(click.worstOffMs)} ms · each pass took ${cell(click.passOverMs.medianMs)} ms longer than the loop (median) — that is this browser playing a loop, and is not judged`,
+    )
+    for (const run of click.outsideWork)
+      L.push(
+        `- outside a round: ${Math.round(run.forMs / 100) / 10} s in ${placeOf(run.phase, run.roundIndex)}`,
+      )
+    for (const run of click.offPlace)
+      L.push(
+        `- out of place: ${run.offMs} ms off, ${Math.round(run.workMs / 100) / 10} s into round ${run.roundIndex + 1} (a loop of ${run.loopMs} ms started at ${run.fromMs} ms)`,
+      )
+  }
   L.push('', ...renderObserver(report.observer).slice(0, -1))
   L.push(
     '',
@@ -591,6 +692,28 @@ export function soundVerdict(report, { floorRatio }) {
       `${cutShort.length} clip(s) were stopped more than ${report.length.truncationMs} ms before their end — first: ${named(c)}, ${c.stoppedShortMs} ms of its ${c.statedMs} left unplayed`,
     )
   }
+  const pausedShort = report.clips.pausedShort ?? []
+  if (pausedShort.length > 0) {
+    const c = pausedShort[0]
+    soft.push(
+      `${pausedShort.length} clip(s) were stopped by a pause of the workout and not taken up again — first: ${named(c)}, ${c.stoppedShortMs} ms of its ${c.statedMs} never said`,
+    )
+  }
+  const unaccounted = report.clips.unaccounted ?? []
+  if (unaccounted.length > 0) {
+    const c = unaccounted[0]
+    hard.push(
+      `${unaccounted.length} spoken clip(s) were heard that nothing in the log started — first: ${c.kind} ${c.clip}, heard for ${c.heardMs} ms${c.fromMs ? `, taken up at ${c.fromMs} ms` : ''}`,
+    )
+  }
+  const inPause = report.clips.inPause ?? []
+  if (inPause.length > 0) {
+    const c = inPause[0]
+    hard.push(
+      `${inPause.length} clip(s) sounded while the workout was paused — first: ${c.kind} ${c.clip}, for ${c.forMs} ms of a pause`,
+    )
+  }
+  if (report.click) hard.push(...clickFindings(report.click))
   const at = (b) => `${b.transition.replace('-entered', '')} of round ${b.roundIndex + 1}`
   const { bells } = report
   const byName = report.named

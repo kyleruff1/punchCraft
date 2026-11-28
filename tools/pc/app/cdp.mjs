@@ -115,6 +115,9 @@ export async function launchBrowser(executable) {
   throw new Error(`the browser did not open a debugging port: ${executable}`)
 }
 
+/** How long a page sent away runs on, hidden, before it is frozen. */
+export const AWAY_RUNS_ON_MS = 300
+
 /**
  * Open a page and return the few verbs the smoke test needs.
  *
@@ -168,11 +171,14 @@ export async function openPage(
   })
 
   let sessionId
-  const send = (method, params = {}) =>
+  // `toBrowser`: a command for the browser itself, not for this page.
+  const send = (method, params = {}, { toBrowser = false } = {}) =>
     new Promise((resolve, reject) => {
       const id = nextId++
       pending.set(id, { resolve, reject })
-      socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
+      socket.send(
+        JSON.stringify({ id, method, params, ...(sessionId && !toBrowser ? { sessionId } : {}) }),
+      )
     })
 
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
@@ -256,6 +262,9 @@ export async function openPage(
     }
   }
 
+  /** The tab put in front of the page while it is away; null while it is here. */
+  let cover = null
+
   return {
     consoleLines,
     records,
@@ -263,6 +272,32 @@ export async function openPage(
     withheld,
     evaluate,
     waitFor,
+    /**
+     * Send the page away, as a phone does an app. Another tab is put in
+     * front of it — the page is told it is hidden, and runs on for a
+     * moment, as an app does — and then it is frozen: no timer fires and
+     * no script runs until `back()`.
+     *
+     * Freezing alone will not do. A frozen page is told it is hidden, but
+     * thawed it stays hidden, and nothing short of a real tab in front and
+     * then behind makes it visible again.
+     */
+    away: async () => {
+      if (cover !== null) return
+      cover = (await send('Target.createTarget', { url: 'about:blank' }, { toBrowser: true }))
+        .targetId
+      await send('Target.activateTarget', { targetId: cover }, { toBrowser: true })
+      await sleep(AWAY_RUNS_ON_MS)
+      await send('Page.setWebLifecycleState', { state: 'frozen' })
+    },
+    /** Bring it back: thawed, then in front again, which is when it is told it is visible. */
+    back: async () => {
+      if (cover === null) return
+      await send('Page.setWebLifecycleState', { state: 'active' })
+      await send('Target.activateTarget', { targetId }, { toBrowser: true })
+      await send('Target.closeTarget', { targetId: cover }, { toBrowser: true })
+      cover = null
+    },
     goto: (url) => send('Page.navigate', { url }),
     /** Whether the app has logged a record with this code since `from`. */
     logged: (code, from = 0) => consoleLines.slice(from).some((line) => line.includes(code)),

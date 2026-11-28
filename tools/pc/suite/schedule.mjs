@@ -99,6 +99,9 @@ export function scheduleOf(logcatText) {
     const end = closing.find(
       (b) =>
         b.monotonicTimeMs > window.startMs &&
+        // A pause is not an end: the round goes on after it.
+        b.transition !== 'paused' &&
+        b.transition !== 'resumed' &&
         (b.transition !== 'work-entered' || b.roundIndex !== window.roundIndex),
     )
     /** What each dispatch said, by its trace id — unique within a round. */

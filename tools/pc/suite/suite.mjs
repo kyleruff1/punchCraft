@@ -29,6 +29,12 @@ import path from 'node:path'
 import process from 'node:process'
 
 import { ceremoniesText } from '../../analysis/ceremonies.mjs'
+import { driveScript, SCRIPT_NAMES } from '../../analysis/drive-scripts.mjs'
+import {
+  scriptedDriveReport,
+  scriptedDriveText,
+  scriptedDriveVerdict,
+} from '../../analysis/scripted-drive.mjs'
 import {
   aggregateVerdicts,
   budgetMs,
@@ -96,6 +102,8 @@ export function parseArgs(argv) {
     record: false,
     soundGate: 'fail',
     fault: null,
+    /** A scripted drive: `pause`, `leave` or `away` (`drive-scripts.mjs`). */
+    script: /** @type {string | null} */ (null),
     /** How many drives at once; null until `main` asks the machine. */
     jobs: /** @type {number | null} */ (null),
   }
@@ -116,6 +124,7 @@ export function parseArgs(argv) {
     else if (flag === '--record') args.record = true
     else if (flag === '--sound-gate') args.soundGate = value()
     else if (flag === '--fault') args.fault = value()
+    else if (flag === '--script') args.script = value()
     else if (flag === '--jobs') args.jobs = Number(value())
     else throw new Error(`unknown argument: ${argv[i]}`)
   }
@@ -131,6 +140,9 @@ export function parseArgs(argv) {
   }
   if (args.fault !== null && !args.sound)
     throw new Error('--fault needs the sound tap: drop --no-sound')
+  if (args.script !== null && !SCRIPT_NAMES.includes(args.script)) {
+    throw new Error(`--script is one of ${SCRIPT_NAMES.join(', ')}, not ${args.script}`)
+  }
   if (args.jobs !== null && !(Number.isInteger(args.jobs) && args.jobs >= 1)) {
     throw new Error('--jobs is a whole number, 1 or more')
   }
@@ -196,6 +208,7 @@ export function lateness(records) {
  * @param {{ verdict: string, hard: string[], soft: string[] } | null} [input.sound] the sound gate's word, if it listened
  * @param {string} [input.soundGate] `fail` (a hard sound finding fails the drive), `warn` or `off`
  * @param {{ hard: string[], soft: string[] } | null} [input.rings] the ring check's word
+ * @param {{ hard: string[], soft: string[] } | null} [input.scripted] what a scripted drive must show (`scripted-drive.mjs`); null for a plain one
  * @returns {{ verdict: string, reasons: string[] }}
  */
 export function driveVerdict({
@@ -206,6 +219,7 @@ export function driveVerdict({
   sound = null,
   soundGate = 'fail',
   rings = null,
+  scripted = null,
 }) {
   const state = driveState(drive.records)
   const broke = (reason) => ({ verdict: 'ERROR', reasons: [reason] })
@@ -244,6 +258,12 @@ export function driveVerdict({
   if (rings) {
     for (const finding of rings.hard) worsen('FAIL', finding)
     for (const finding of rings.soft) worsen('WARN', finding)
+  }
+  if (scripted) {
+    // A drive that did not do what it was sent to do has shown nothing,
+    // whatever the other judges make of the workout it ran instead.
+    for (const finding of scripted.hard) worsen('FAIL', finding)
+    for (const finding of scripted.soft) worsen('WARN', finding)
   }
   if (drive.staged?.gitSha !== hostSha) {
     worsen('WARN', `the build is ${drive.staged?.gitSha}, the checkout is ${hostSha}`)
@@ -405,9 +425,14 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
   const dir = path.join(suiteDir, job.dirName)
   const manifestPath = path.join(MANIFESTS_DIR, job.manifestFile)
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  // A scripted drive: the steps the app runs on itself, and how far it goes.
+  const scripted = args.script ? driveScript(args.script, manifest) : null
+  const wholeWorkout = args.full || scripted?.wholeWorkout === true
   // A round-1 run goes on through the rest that follows, to the next bell.
-  const firstRest = args.full ? 0 : (manifest.scheduleMs?.[0]?.restMs ?? 0)
-  const budget = budgetMs(manifest, { firstRoundOnly: !args.full }) + firstRest
+  const firstRest = wholeWorkout ? 0 : (manifest.scheduleMs?.[0]?.restMs ?? 0)
+  // The time a script holds the workout paused is time the drive takes.
+  const budget =
+    budgetMs(manifest, { firstRoundOnly: !wholeWorkout }) + firstRest + (scripted?.holdsMs ?? 0)
   const nonce = `pc-${suiteId}-${job.dirName}`
   // Several drives run at once, so a drive's lines are kept and printed
   // together when it is done; only its start is announced as it happens.
@@ -418,13 +443,16 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     baseUrl,
     job,
     sim: args.sim,
-    firstRoundOnly: !args.full,
+    firstRoundOnly: !wholeWorkout,
     budgetMs: budget,
     nonce,
     dir,
     sound: args.sound,
     record: args.record,
     fault: args.fault,
+    script: scripted?.steps ?? '',
+    click: scripted?.click === true,
+    scripted,
   })
   const sound = drive.sound ? soundReport(drive.records, drive.sound, soundLimits()) : null
   if (sound) {
@@ -445,10 +473,24 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
   const reached = driveState(drive.records).workEntered
   const judged = reached
     ? correlate(dir, manifestPath, {
-        wholeWorkout: args.full === true,
+        wholeWorkout,
         endedCleanly: endedAsMeant(drive),
       })
     : { verifyExit: null, stats: null, roundsJudged: null, ceremonies: null, health: null }
+  // What a scripted drive must show, read from the same capture.
+  const scriptReport =
+    scripted && reached && existsSync(path.join(dir, 'logcat.txt'))
+      ? scriptedDriveReport(readFileSync(path.join(dir, 'logcat.txt'), 'utf8'), {
+          script: scripted.steps,
+        })
+      : null
+  if (scriptReport) {
+    writeFileSync(
+      path.join(dir, 'script-report.json'),
+      JSON.stringify(scriptReport, null, 2) + '\n',
+      'utf8',
+    )
+  }
   const { verdict, reasons } = driveVerdict({
     drive,
     verifyExit: judged.verifyExit,
@@ -457,6 +499,9 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     sound: sound ? soundVerdict(sound, { floorRatio: FLOOR_BREACH_SOFT_RATIO }) : null,
     soundGate: args.soundGate,
     rings: reached ? ringVerdict(rings) : null,
+    scripted: scriptReport
+      ? scriptedDriveVerdict(scriptReport, { absences: scripted.away.length })
+      : null,
   })
   const row = {
     workoutId: job.workoutId,
@@ -485,6 +530,10 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     admissions: admissions(drive.records),
     sound,
     rings,
+    // Only on a scripted drive: a plain one reads as it always has.
+    ...(scripted
+      ? { script: { name: scripted.name, steps: scripted.steps, report: scriptReport } }
+      : {}),
     recorded: drive.recorded,
     elapsedMs: drive.elapsedMs,
   }
@@ -502,6 +551,7 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
   lines.push(
     `   rings: ${rings.lit} of ${rings.rings} lit · painted ${ms(rings.paintedLate.medianMs)} ms after their time (most ${ms(rings.paintedLate.maxMs)})`,
   )
+  if (scriptReport) lines.push(`   script ${scripted.name}: ${scriptedDriveText(scriptReport)}`)
   for (const reason of reasons) lines.push(`   ! ${reason}`)
   console.info(lines.join('\n'))
   return row
