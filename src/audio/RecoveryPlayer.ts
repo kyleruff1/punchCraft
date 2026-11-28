@@ -140,6 +140,11 @@ export class RecoveryPlayer {
     }
   }
 
+  /** Whether native reports the rest line sounding right now. Read by the QA return probe only. */
+  get playing(): boolean {
+    return this.pl.playing
+  }
+
   /** End of rest, or unmount. Frees the playlist. Safe to call repeatedly. */
   stop(): void {
     if (this.pl.loaded) {

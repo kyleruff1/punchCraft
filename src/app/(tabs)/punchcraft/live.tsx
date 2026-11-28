@@ -64,6 +64,7 @@ import { useQaStore } from '@state/useQaStore'
 import { logger, safe } from '@diagnostics/logger'
 import { simBpmForWorkout } from '@simulation/simPace'
 import { useLivePunchSource } from './_useLivePunchSource'
+import { useQaReturnProbe } from './_useQaReturnProbe'
 import { useQaScript } from './_useQaScript'
 import { useWorkoutRunner, type SessionEndOutcome } from './_useWorkoutRunner'
 import { useSharedTransportAnchor } from '@audio/useSharedTransportAnchor'
@@ -784,6 +785,20 @@ export default function LiveScreen(): React.JSX.Element {
       sim.stopScript()
     }
   }, [sim, qaRun, live.phase, live.roundIndex, workout])
+
+  // What is sounding after the app has been away (`_useQaReturnProbe.ts`).
+  // QA drives only; it reads and logs, and changes nothing.
+  const qaEnabled = useQaStore((s) => s.enabled)
+  useQaReturnProbe({
+    enabled: qaEnabled && qaRun !== null,
+    phase: () => getLive().phase,
+    sounding: () => ({
+      ...output.soundingNow(),
+      walkout: introRef.current?.playing ?? false,
+      countdown: warnRef.current?.playing ?? false,
+      restLine: recoveryRef.current?.playing ?? false,
+    }),
+  })
 
   // A QA script (`_useQaScript.ts`): pauses, resumes and the way out, each
   // from a timer. Present only on a scripted drive, and only in QA mode —

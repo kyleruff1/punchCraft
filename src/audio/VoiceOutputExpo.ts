@@ -362,14 +362,15 @@ export class VoiceOutputExpo implements VoiceOutputPort {
    */
   private readonly players = new Map<string, AudioPlayer>()
   /**
-   * Bell players that have been rung, and when each ring ends on `clock()`.
+   * Bell players that have been rung: when each ring began and when it ends,
+   * on `clock()`.
    *
    * Read by `release()` and by nothing else. A bell is deliberately not in
    * the speech window (`busyUntilMs`) — it must never make the coach wait —
    * so that window cannot say a bell is sounding, and the teardown that
    * waits on it would cut the closing bell. This is how the teardown knows.
    */
-  private readonly ringingUntilMs = new Map<AudioPlayer, number>()
+  private readonly ringing = new Map<AudioPlayer, { rungAtMs: number; untilMs: number }>()
   private readonly durations = new Map<string, number>()
   private pending: PendingGroup[] = []
   /** Clips still to play in the phrase currently sounding. */
@@ -1153,7 +1154,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
       // #356 defect, and it made MAX_RESIDENT_PLAYERS bound nothing that
       // matters. `releaseAudioPlayer` is total and never throws.
       if (evicted !== undefined) this.observer?.forget(evicted, 'evicted')
-      if (evicted !== undefined) this.ringingUntilMs.delete(evicted)
+      if (evicted !== undefined) this.ringing.delete(evicted)
       releaseAudioPlayer(evicted)
     }
 
@@ -1931,12 +1932,27 @@ export class VoiceOutputExpo implements VoiceOutputPort {
     this.phrasePlayer = null
     const now = this.clock()
     for (const player of this.players.values()) {
-      const ringsForMs = (this.ringingUntilMs.get(player) ?? 0) - now
-      if (ringsForMs > 0) this.schedule(() => releaseAudioPlayer(player), ringsForMs)
-      else releaseAudioPlayer(player)
+      const ring = this.ringing.get(player)
+      const ringsForMs = (ring?.untilMs ?? 0) - now
+      if (ring === undefined || ringsForMs <= 0) {
+        releaseAudioPlayer(player)
+        continue
+      }
+      // On the record, both ends: nobody is listening on a device, and
+      // this is how a capture says the closing bell rang out.
+      logger.info('workout.voice.bell', 'a ringing bell was spared at release', {
+        sinceRungMs: safe(Math.round(now - ring.rungAtMs)),
+        ringsForMs: safe(Math.round(ringsForMs)),
+      })
+      this.schedule(() => {
+        releaseAudioPlayer(player)
+        logger.info('workout.voice.bell', 'bell freed after its ring', {
+          sinceRungMs: safe(Math.round(this.clock() - ring.rungAtMs)),
+        })
+      }, ringsForMs)
     }
     this.players.clear()
-    this.ringingUntilMs.clear()
+    this.ringing.clear()
     for (const player of this.clickScriptPlayers.values()) releaseAudioPlayer(player)
     this.clickScriptPlayers.clear()
     this.clickScriptArmed.clear()
@@ -1957,6 +1973,37 @@ export class VoiceOutputExpo implements VoiceOutputPort {
       // Already gone.
     }
     this.focusHeld = false
+  }
+
+  /**
+   * How many of this output's players native reports as playing right now.
+   *
+   * For one question: after the app has been away and come back, is anything
+   * sounding that the session did not ask for? Android restarts every player
+   * that was playing when the app left, whatever state our session is in
+   * (`expo-audio`, `AudioModule.kt`), and nothing else here can see that.
+   * Read by the QA return probe (`_useQaReturnProbe.ts`); never by the
+   * workout.
+   */
+  soundingNow(): { pool: number; oneShots: number; clickScripts: number; metronome: boolean } {
+    const playing = (player: AudioPlayer): boolean => {
+      try {
+        return player.playing === true
+      } catch {
+        return false
+      }
+    }
+    const count = (players: Iterable<AudioPlayer>): number => {
+      let n = 0
+      for (const player of players) if (playing(player)) n += 1
+      return n
+    }
+    return {
+      pool: count(this.players.values()),
+      oneShots: count(this.oneShotPlayers),
+      clickScripts: count(this.clickScriptPlayers.values()),
+      metronome: this.metronomePlayer.playing,
+    }
   }
 
   /**
@@ -2052,12 +2099,12 @@ export class VoiceOutputExpo implements VoiceOutputPort {
           this.assetDurationMs(id, form) ?? CALLOUT_CLIPS[id as CalloutClipId]?.durationMs,
         )
       } else {
-        // Not the speech window — see `ringingUntilMs`. Only so that
-        // `release()` can let this ring finish.
-        this.ringingUntilMs.set(
-          player,
-          dispatchMs + (this.assetDurationMs(id, form) ?? UNMEASURED_BELL_RING_MS),
-        )
+        // Not the speech window — see `ringing`. Only so that `release()`
+        // can let this ring finish.
+        this.ringing.set(player, {
+          rungAtMs: dispatchMs,
+          untilMs: dispatchMs + (this.assetDurationMs(id, form) ?? UNMEASURED_BELL_RING_MS),
+        })
       }
       if (isChimeInAsset(id)) {
         // A1 (fixed): the runtime durations cache is never populated for
