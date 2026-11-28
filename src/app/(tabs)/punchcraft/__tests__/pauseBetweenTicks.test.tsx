@@ -112,6 +112,8 @@ interface Harness {
   output: CountingBells
   /** Every `workout.round.boundary` logged so far, as `transition@roundIndex`. */
   boundaries: string[]
+  /** The same records, with every field as it was logged. */
+  records: Record<string, unknown>[]
   ringClock(): SharedWorkClock
   tick(n?: number): void
   drift(ms: number): void
@@ -123,6 +125,7 @@ async function mount(): Promise<Harness> {
   const clock = createFakeClock()
   const slot: { value: SharedWorkClock } = { value: SHARED_WORK_CLOCK_STOPPED }
   const boundaries: string[] = []
+  const records: Record<string, unknown>[] = []
   const ref = React.createRef<WorkoutRunner>()
   const output = new CountingBells()
   const voice = {
@@ -135,6 +138,11 @@ async function mount(): Promise<Harness> {
     {
       write: (record) => {
         if (record.code !== 'workout.round.boundary') return
+        records.push(
+          Object.fromEntries(
+            Object.entries(record.fields).map(([name, field]) => [name, field?.value]),
+          ),
+        )
         boundaries.push(
           `${String(record.fields.transition?.value)}@${String(record.fields.roundIndex?.value)}`,
         )
@@ -173,6 +181,7 @@ async function mount(): Promise<Harness> {
     clock,
     output,
     boundaries,
+    records,
     ringClock: () => slot.value,
     tick: (n = 1) => {
       act(() => {
@@ -341,10 +350,10 @@ describe('found, not fixed: time away from the app counts as round time', () => 
     h.drift(10 * 60_000)
     h.tick(1)
 
-    // Every boundary, in one tick. (And each line carries the round the
-    // session ENDED in: the rest that closed round 1 is logged as round 2’s.
-    // Only `work-entered` carries its own.)
-    expect(h.boundaries.slice(before)).toEqual(['rest-entered@1', 'work-entered@1', 'completed@1'])
+    // Every boundary, in one tick. Each line carries its own round: the
+    // rest that closed round 1 was once logged as round 2’s, the round the
+    // session ended in (N-28, fixed).
+    expect(h.boundaries.slice(before)).toEqual(['rest-entered@0', 'work-entered@1', 'completed@1'])
     expect(h.output.bells).toBe(bells + 3)
     expect(getLive().phase).toBe('completed')
     h.unmount()
@@ -366,6 +375,58 @@ describe('found, not fixed: resuming in a rest starts the click', () => {
     h.do((runner) => runner.resume())
     expect(getLive().phase).toBe('rest')
     expect(h.output.metronome.starts).toBe(starts + 1)
+    h.unmount()
+  })
+})
+
+describe('the boundary record of a pause', () => {
+  const lastPause = (h: Harness): Record<string, unknown> =>
+    h.records.filter((r) => r.transition === 'paused').at(-1) as Record<string, unknown>
+
+  it('says what the pause is holding, and that the athlete asked for it', async () => {
+    const h = await inRoundOne(1_000)
+    h.do((runner) => runner.pause())
+    expect(lastPause(h)).toMatchObject({ roundIndex: 0, heldPhase: 'work', reason: 'athlete' })
+
+    h.do((runner) => runner.resume())
+    h.tick(ticksIn(WORK_MS - 1_000) + ticksIn(500))
+    expect(getLive().phase).toBe('rest')
+    h.do((runner) => runner.pause())
+    expect(lastPause(h)).toMatchObject({ roundIndex: 0, heldPhase: 'rest', reason: 'athlete' })
+    h.unmount()
+  })
+
+  it('says when it was a QA script, or the app leaving the front', async () => {
+    const h = await inRoundOne(1_000)
+    h.do((runner) => runner.pause('script'))
+    expect(lastPause(h).reason).toBe('script')
+    h.do((runner) => runner.resume())
+    h.do((runner) => runner.pause('away'))
+    expect(lastPause(h).reason).toBe('away')
+    h.do((runner) => runner.resume())
+    // The reason is the last pause’s, not one remembered from before.
+    h.do((runner) => runner.pause())
+    expect(lastPause(h).reason).toBe('athlete')
+    h.unmount()
+  })
+
+  it('holds the rest when the pause’s own slice ended the round', async () => {
+    const h = await inRoundOne(WORK_MS - TICK_INTERVAL_MS)
+    h.drift(TICK_INTERVAL_MS + SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    expect(lastPause(h)).toMatchObject({ heldPhase: 'rest', reason: 'athlete' })
+    h.unmount()
+  })
+
+  it('leaves every other boundary record as it was: no held phase, no reason', async () => {
+    const h = await inRoundOne(1_000)
+    const opened = h.records.find((r) => r.transition === 'work-entered') as Record<string, unknown>
+    expect(Object.keys(opened).sort()).toEqual([
+      'monotonicTimeMs',
+      'roundIndex',
+      'transition',
+      'workElapsedMs',
+    ])
     h.unmount()
   })
 })

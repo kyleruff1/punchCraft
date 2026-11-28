@@ -998,7 +998,7 @@ export default function LiveScreen(): React.JSX.Element {
           <Pressable
             accessibilityRole="button"
             disabled={live.phase === 'idle' || isOver}
-            onPress={runner.pause}
+            onPress={() => runner.pause()}
             style={[styles.control, (live.phase === 'idle' || isOver) && styles.controlDisabled]}
             testID="control-pause"
           >

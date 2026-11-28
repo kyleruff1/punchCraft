@@ -56,6 +56,11 @@ export interface SessionSnapshot {
    * start of each round.
    */
   workElapsedMs: WorkElapsedMs
+  /**
+   * The phase a pause is holding — the countdown, round or rest the session
+   * goes back to on resume. Null whenever the session is not paused.
+   */
+  heldPhase: SessionPhase | null
 }
 
 export interface SessionClockOptions {
@@ -227,6 +232,7 @@ export class WorkoutSessionClock {
       phaseElapsedMs: this.phaseElapsedMs,
       phaseRemainingMs: duration === null ? 0 : Math.max(0, duration - this.phaseElapsedMs),
       workElapsedMs: asWorkElapsedMs(this.workElapsedMs),
+      heldPhase: this.phase === 'paused' ? this.phaseBeforePause : null,
     }
   }
 

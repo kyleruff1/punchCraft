@@ -333,6 +333,36 @@ describe('the time left, while paused', () => {
     expect(h.session.snapshot()).toMatchObject({ phase: 'paused', phaseRemainingMs: 100 })
   })
 })
+describe('what a pause is holding', () => {
+  it('is the phase the session goes back to on resume', () => {
+    const h = harness(ROUNDS, 3_000)
+    h.session.start()
+    h.run(1_000)
+    expect(h.session.snapshot().heldPhase).toBeNull()
+    h.session.pause()
+    expect(h.session.snapshot()).toMatchObject({ phase: 'paused', heldPhase: 'countdown' })
+    h.session.resume()
+    expect(h.session.snapshot().heldPhase).toBeNull()
+
+    h.run(2_000 + 4_000)
+    h.session.pause()
+    expect(h.session.snapshot().heldPhase).toBe('work')
+    h.session.resume()
+    h.run(6_000 + 1_000)
+    h.session.pause()
+    expect(h.session.snapshot().heldPhase).toBe('rest')
+  })
+
+  it('is nothing once the session is over', () => {
+    const h = harness()
+    h.session.start()
+    h.run(1_000)
+    h.session.pause()
+    h.session.cancel()
+    expect(h.session.snapshot().heldPhase).toBeNull()
+  })
+})
+
 describe('cancel (doc §25)', () => {
   it('stops immediately and accumulates nothing further', () => {
     const h = harness()
