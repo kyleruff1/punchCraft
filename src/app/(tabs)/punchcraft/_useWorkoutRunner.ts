@@ -2170,10 +2170,25 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
                   'workout.clickScript.skipped',
                   'lead-in window expired before the lane freed',
                   {
+                    kind: safe('lead-in'),
                     slot: safe(entry.slot),
+                    dispatchAtMs: safe(entry.dispatchAtMs),
                     workElapsedMs: safe(snapshot.workElapsedMs),
                   },
                 )
+              } else if (entry.kind === 'call') {
+                // Routine, and still on the record: without it a capture
+                // cannot tell a call the coach chose to drop from one that
+                // was never sent, and a check of each call by name would
+                // have to call both "missing". `info`, not `warn`: with the
+                // coach in Minimal every call of the round comes this way.
+                logger.info('workout.clickScript.skipped', 'call dropped: its bar had started', {
+                  kind: safe('call'),
+                  slot: safe(entry.slot),
+                  dispatchAtMs: safe(entry.dispatchAtMs),
+                  workElapsedMs: safe(snapshot.workElapsedMs),
+                  reason: safe(mayCall ? 'window-passed' : 'coach-silent'),
+                })
               }
               continue
             }
