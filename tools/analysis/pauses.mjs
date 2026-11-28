@@ -233,3 +233,59 @@ export function offsetAtStamp(segments, roundIndex, monotonicMs) {
   for (const s of mine) if (monotonicMs >= s.fromMs) segment = s
   return segment?.offsetMs ?? null
 }
+
+/**
+ * @typedef {object} PhaseStretch the session's phase from one boundary to the next
+ * @property {number} fromMs when it began, on the app's clock
+ * @property {'countdown' | 'work' | 'rest' | 'paused' | 'ended'} phase
+ * @property {number} roundIndex the round it belongs to; -1 before the first
+ * @property {string} transition the boundary that began it
+ */
+
+/**
+ * The session's phase over the capture, read off its boundaries.
+ *
+ * A `resumed` returns to what the pause was holding — which the `paused`
+ * record says (`heldPhase`), and which is otherwise the phase it interrupted.
+ *
+ * @param {Boundary[]} boundaries in the order logged
+ * @returns {PhaseStretch[]}
+ */
+export function phaseTimeline(boundaries) {
+  /** @type {PhaseStretch[]} */
+  const stretches = []
+  /** @type {PhaseStretch['phase'] | null} */
+  let phase = null
+  /** @type {PhaseStretch['phase'] | null} */
+  let held = null
+  let roundIndex = -1
+  for (const b of boundaries) {
+    if (typeof b.monotonicTimeMs !== 'number' || !Number.isFinite(b.monotonicTimeMs)) continue
+    if (typeof b.roundIndex === 'number') roundIndex = b.roundIndex
+    if (b.transition === 'countdown-entered') phase = 'countdown'
+    else if (b.transition === 'work-entered') phase = 'work'
+    else if (b.transition === 'rest-entered') phase = 'rest'
+    else if (b.transition === 'paused') {
+      const named = b.heldPhase === 'countdown' || b.heldPhase === 'work' || b.heldPhase === 'rest' ? b.heldPhase : null
+      held = named ?? (phase === 'paused' ? held : phase)
+      phase = 'paused'
+    } else if (b.transition === 'resumed') phase = held ?? phase
+    else if (b.transition === 'completed' || b.transition === 'cancelled') phase = 'ended'
+    else continue
+    if (phase !== null) stretches.push({ fromMs: b.monotonicTimeMs, phase, roundIndex, transition: b.transition })
+  }
+  return stretches
+}
+
+/**
+ * The stretch a moment falls in; null before the first boundary.
+ *
+ * @param {PhaseStretch[]} timeline
+ * @param {number} atMs on the app's clock
+ */
+export function phaseAt(timeline, atMs) {
+  /** @type {PhaseStretch | null} */
+  let found = null
+  for (const stretch of timeline) if (atMs >= stretch.fromMs) found = stretch
+  return found
+}

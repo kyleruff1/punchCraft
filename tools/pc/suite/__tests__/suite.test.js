@@ -326,6 +326,29 @@ describe('driveVerdict', () => {
     })
   })
 
+  describe('on a scripted drive', () => {
+    const withScript = (scripted, verifyExit = 0) =>
+      driveVerdict({ drive: drive(), verifyExit, hostSha: 'abc1234', nonce: 'n-1', scripted })
+
+    it('fails a drive that did not show what a scripted drive must', () => {
+      const clickInRest = {
+        hard: [
+          'the click was started 1 time(s) outside a round — first: in the rest after round 1',
+        ],
+        soft: [],
+      }
+      expect(withScript(clickInRest)).toEqual({ verdict: 'FAIL', reasons: clickInRest.hard })
+    })
+    it('warns on what the log cannot prove was heard', () => {
+      const retaken = { hard: [], soft: ['the rest line was taken up again after it had finished'] }
+      expect(withScript(retaken)).toEqual({ verdict: 'WARN', reasons: retaken.soft })
+    })
+    it('cannot rescue a drive the correlator failed, and says nothing of a plain drive', () => {
+      expect(withScript({ hard: [], soft: [] }, 1).verdict).toBe('FAIL')
+      expect(withScript(null)).toEqual({ verdict: 'PASS', reasons: [] })
+    })
+  })
+
   describe('what the app itself admitted', () => {
     const failed = record('workout.voice.playFailed', {
       asset: 'li-2ba7c178',

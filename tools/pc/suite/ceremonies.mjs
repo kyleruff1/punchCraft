@@ -5,7 +5,7 @@
 // element's file has the same name, and the two must meet within a few
 // milliseconds.
 import { fieldsOf, recordsOf } from './capture.mjs'
-import { clipName, stopReasonOf } from './plays.mjs'
+import { APP_STOP_WINDOW_MS, clipName, stopReasonOf } from './plays.mjs'
 
 /** How long after the app dispatched a named clip its element's `play()` may fall. */
 export const NAMED_MATCH_WINDOW_MS = 250
@@ -150,6 +150,8 @@ const CEREMONIES = [
 export const CHAIN_START_WINDOW_MS = 250
 /** How long after one track stops the next may start. It is started from the handler of the first's end. */
 export const CHAIN_LINK_WINDOW_MS = 250
+/** A play that starts within this of zero starts from the clip's top. */
+export const TOP_OF_CLIP_MS = 20
 
 /**
  * @typedef {object} Track one clip of a ceremony
@@ -216,12 +218,24 @@ export function ceremoniesOf(records, plays, { claimed, appStops, truncationMs, 
         // same clip, played on from where it stopped. That is one clip in
         // two plays, and the second is found by its file, after the first.
         const parts = [next]
-        while (stop === 'paused') {
+        // …and one a pause caught in its last few milliseconds reads as
+        // ended, though the app still plays those out on resume, on the
+        // same element, before it starts the next clip.
+        const caughtAtItsEnd = (p) =>
+          stop === 'ended' &&
+          p.stoppedAtMs !== null &&
+          pauses.some((at) => Math.abs(at - p.stoppedAtMs) <= APP_STOP_WINDOW_MS)
+        while (stop === 'paused' || caughtAtItsEnd(next)) {
           const before = next
+          const sameElement = stop === 'ended'
           const resumed = plays
             .filter(
               (p) =>
-                free(p) && p !== before && p.src === before.src && p.playAtMs >= before.stoppedAtMs,
+                free(p) &&
+                p !== before &&
+                p.src === before.src &&
+                (!sameElement || p.id === before.id) &&
+                p.playAtMs >= before.stoppedAtMs,
             )
             .sort((a, b) => a.playAtMs - b.playAtMs)[0]
           if (!resumed) break
@@ -249,6 +263,9 @@ export function ceremoniesOf(records, plays, { claimed, appStops, truncationMs, 
             (p) =>
               free(p) &&
               p.id !== from.id &&
+              // The next clip is started from its top. A play taken up
+              // part-way is something being resumed, and not this chain's.
+              (p.fromMs ?? 0) <= TOP_OF_CLIP_MS &&
               p.playAtMs >= from.stoppedAtMs - 20 &&
               p.playAtMs <= from.stoppedAtMs + CHAIN_LINK_WINDOW_MS,
           )

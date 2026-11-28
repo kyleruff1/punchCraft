@@ -25,8 +25,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * is a clip fetched first and played from memory — the calls, and most
  * lead-ins — which has an id where a name would be.
  *
+ * `click` is a pass of the metronome's loop, which plays only when the click
+ * is aloud.
+ *
  * @param {string} src the last part of the element's address
- * @returns {'phantom' | 'bell' | 'silence' | 'intro' | 'countdown' | 'rest-line' | 'lead-in' | 'downloaded' | 'other'}
+ * @returns {'phantom' | 'bell' | 'silence' | 'intro' | 'countdown' | 'rest-line' | 'lead-in' | 'downloaded' | 'click' | 'other'}
  */
 export function clipKind(src) {
   const name = clipName(src)
@@ -37,6 +40,7 @@ export function clipKind(src) {
   if (name.startsWith('warn-')) return 'countdown'
   if (name.startsWith('rr-')) return 'rest-line'
   if (name.startsWith('li-')) return 'lead-in'
+  if (name.startsWith('metronome-')) return 'click'
   if (UUID.test(name)) return 'downloaded'
   return 'other'
 }

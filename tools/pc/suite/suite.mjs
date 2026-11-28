@@ -31,6 +31,11 @@ import process from 'node:process'
 import { ceremoniesText } from '../../analysis/ceremonies.mjs'
 import { driveScript, SCRIPT_NAMES } from '../../analysis/drive-scripts.mjs'
 import {
+  scriptedDriveReport,
+  scriptedDriveText,
+  scriptedDriveVerdict,
+} from '../../analysis/scripted-drive.mjs'
+import {
   aggregateVerdicts,
   budgetMs,
   compactStats,
@@ -203,6 +208,7 @@ export function lateness(records) {
  * @param {{ verdict: string, hard: string[], soft: string[] } | null} [input.sound] the sound gate's word, if it listened
  * @param {string} [input.soundGate] `fail` (a hard sound finding fails the drive), `warn` or `off`
  * @param {{ hard: string[], soft: string[] } | null} [input.rings] the ring check's word
+ * @param {{ hard: string[], soft: string[] } | null} [input.scripted] what a scripted drive must show (`scripted-drive.mjs`); null for a plain one
  * @returns {{ verdict: string, reasons: string[] }}
  */
 export function driveVerdict({
@@ -213,6 +219,7 @@ export function driveVerdict({
   sound = null,
   soundGate = 'fail',
   rings = null,
+  scripted = null,
 }) {
   const state = driveState(drive.records)
   const broke = (reason) => ({ verdict: 'ERROR', reasons: [reason] })
@@ -251,6 +258,12 @@ export function driveVerdict({
   if (rings) {
     for (const finding of rings.hard) worsen('FAIL', finding)
     for (const finding of rings.soft) worsen('WARN', finding)
+  }
+  if (scripted) {
+    // A drive that did not do what it was sent to do has shown nothing,
+    // whatever the other judges make of the workout it ran instead.
+    for (const finding of scripted.hard) worsen('FAIL', finding)
+    for (const finding of scripted.soft) worsen('WARN', finding)
   }
   if (drive.staged?.gitSha !== hostSha) {
     worsen('WARN', `the build is ${drive.staged?.gitSha}, the checkout is ${hostSha}`)
@@ -438,6 +451,7 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     record: args.record,
     fault: args.fault,
     script: scripted?.steps ?? '',
+    click: scripted?.click === true,
   })
   const sound = drive.sound ? soundReport(drive.records, drive.sound, soundLimits()) : null
   if (sound) {
@@ -462,6 +476,20 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
         endedCleanly: endedAsMeant(drive),
       })
     : { verifyExit: null, stats: null, roundsJudged: null, ceremonies: null, health: null }
+  // What a scripted drive must show, read from the same capture.
+  const scriptReport =
+    scripted && reached && existsSync(path.join(dir, 'logcat.txt'))
+      ? scriptedDriveReport(readFileSync(path.join(dir, 'logcat.txt'), 'utf8'), {
+          script: scripted.steps,
+        })
+      : null
+  if (scriptReport) {
+    writeFileSync(
+      path.join(dir, 'script-report.json'),
+      JSON.stringify(scriptReport, null, 2) + '\n',
+      'utf8',
+    )
+  }
   const { verdict, reasons } = driveVerdict({
     drive,
     verifyExit: judged.verifyExit,
@@ -470,6 +498,9 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     sound: sound ? soundVerdict(sound, { floorRatio: FLOOR_BREACH_SOFT_RATIO }) : null,
     soundGate: args.soundGate,
     rings: reached ? ringVerdict(rings) : null,
+    scripted: scriptReport
+      ? scriptedDriveVerdict(scriptReport, { absences: scripted.away.length })
+      : null,
   })
   const row = {
     workoutId: job.workoutId,
@@ -498,6 +529,10 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     admissions: admissions(drive.records),
     sound,
     rings,
+    // Only on a scripted drive: a plain one reads as it always has.
+    ...(scripted
+      ? { script: { name: scripted.name, steps: scripted.steps, report: scriptReport } }
+      : {}),
     recorded: drive.recorded,
     elapsedMs: drive.elapsedMs,
   }
@@ -515,6 +550,7 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
   lines.push(
     `   rings: ${rings.lit} of ${rings.rings} lit · painted ${ms(rings.paintedLate.medianMs)} ms after their time (most ${ms(rings.paintedLate.maxMs)})`,
   )
+  if (scriptReport) lines.push(`   script ${scripted.name}: ${scriptedDriveText(scriptReport)}`)
   for (const reason of reasons) lines.push(`   ! ${reason}`)
   console.info(lines.join('\n'))
   return row

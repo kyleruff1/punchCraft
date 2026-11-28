@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url'
 import { summarizeObserved, TRUNCATION_MS } from './observed-summary.mjs'
 import { analyze } from './observed-timing.mjs'
 import { ringReportFromLogcat, ringVerdict } from './rings.mjs'
+import { scriptedDriveReport, scriptedDriveText, scriptedDriveVerdict } from './scripted-drive.mjs'
 import { loadTimingConstants } from './timing-constants.mjs'
 import { verify } from './verify-first-round.mjs'
 
@@ -135,6 +136,25 @@ const ringsDigest = (r) =>
   `${ringVerdict(r).verdict} · rings ${r.rings} · lit ${r.rows?.lit} · unlit ${r.unlit.length} · late ${r.late.length} · painted ${r.paintedLate?.medianMs}/${r.paintedLate?.maxMs}`
 
 /**
+ * The script a capture's drive was sent, from the row its suite wrote beside
+ * it; null for a plain drive, or a capture with no row.
+ *
+ * @param {string} dir
+ * @returns {string | null}
+ */
+export function scriptOf(dir) {
+  const rowPath = join(dir, 'drive.json')
+  if (!existsSync(rowPath)) return null
+  try {
+    const row = JSON.parse(readFileSync(rowPath, 'utf8'))
+    if (typeof row.script?.steps === 'string' && row.script.steps !== '') return row.script.steps
+    return typeof row.url === 'string' ? new URL(row.url).searchParams.get('script') || null : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Every judge that applies to one capture.
  *
  * @param {string} dir the capture's folder
@@ -193,6 +213,17 @@ export function judgeCapture(dir, kind, judges) {
         })
       }
     }
+  }
+
+  // A scripted drive is held to the scripted rules as well. Its row says what
+  // the link carried; a plain drive's says nothing, and has no such report.
+  const script = scriptOf(dir)
+  if (script) {
+    out.scripted = entry(() => {
+      const report = scriptedDriveReport(text, { script })
+      const { hard, soft } = scriptedDriveVerdict(report)
+      return { report: { report, hard, soft }, digest: `${scriptedDriveText(report)} · ${hard.length} hard, ${soft.length} soft` }
+    })
   }
 
   if (kind === 'tablet') {

@@ -6,7 +6,7 @@
  * It is paused at work 20,030 for 3 s, and at work 40,000 for 1 s.
  */
 import { fitWorkAxis } from '../observed-timing.mjs'
-import { insidePause, offsetAtStamp, offsetAtWorkTime, pauseSpans, pausedBetween, workAxisSegments } from '../pauses.mjs'
+import { insidePause, offsetAtStamp, offsetAtWorkTime, pauseSpans, pausedBetween, phaseAt, phaseTimeline, workAxisSegments } from '../pauses.mjs'
 
 const OPEN = 100_000
 const boundary = (transition, monotonicTimeMs, over = {}) => ({ transition, roundIndex: 0, monotonicTimeMs, ...over })
@@ -175,5 +175,52 @@ describe('a round with no pause', () => {
   it('has nothing for a round that is not in the capture', () => {
     expect(offsetAtWorkTime(workAxisSegments(tokens, boundaries), 7, 1_000)).toBeNull()
     expect(offsetAtStamp(workAxisSegments(tokens, boundaries), undefined, 1_000)).toBeNull()
+  })
+})
+
+describe('phaseTimeline', () => {
+  // A countdown paused and resumed, a round paused twice, then its rest — paused once — and round 2.
+  const SESSION = [
+    { transition: 'countdown-entered', roundIndex: -1, monotonicTimeMs: 1_000 },
+    { transition: 'paused', roundIndex: -1, monotonicTimeMs: 4_000, heldPhase: 'countdown' },
+    { transition: 'resumed', roundIndex: -1, monotonicTimeMs: 5_500 },
+    ...PAUSED_ROUND,
+    boundary('paused', OPEN + 70_000, { heldPhase: 'rest' }),
+    boundary('resumed', OPEN + 72_000),
+    boundary('work-entered', OPEN + 95_000, { roundIndex: 1 }),
+    boundary('completed', OPEN + 155_000, { roundIndex: 1 }),
+  ]
+  const timeline = phaseTimeline(SESSION)
+  const at = (ms) => {
+    const stretch = phaseAt(timeline, ms)
+    return stretch ? [stretch.phase, stretch.roundIndex] : null
+  }
+
+  it('is nothing before the first boundary', () => {
+    expect(at(500)).toBeNull()
+  })
+
+  it('returns from a pause to what the pause was holding', () => {
+    expect(at(3_000)).toEqual(['countdown', -1])
+    expect(at(4_500)).toEqual(['paused', -1])
+    expect(at(6_000)).toEqual(['countdown', -1])
+    expect(at(OPEN + 10_000)).toEqual(['work', 0])
+    expect(at(OPEN + 21_000)).toEqual(['paused', 0])
+    expect(at(OPEN + 30_000)).toEqual(['work', 0])
+    expect(at(OPEN + 71_000)).toEqual(['paused', 0])
+    expect(at(OPEN + 80_000)).toEqual(['rest', 0])
+    expect(at(OPEN + 100_000)).toEqual(['work', 1])
+    expect(at(OPEN + 160_000)).toEqual(['ended', 1])
+  })
+
+  it('reads what a pause held from the phase it interrupted, on a capture that does not say', () => {
+    const old = SESSION.map(({ heldPhase: _held, ...b }) => b)
+    const stretch = phaseAt(phaseTimeline(old), OPEN + 80_000)
+    expect([stretch.phase, stretch.roundIndex]).toEqual(['rest', 0])
+  })
+
+  it('says which boundary began each stretch', () => {
+    expect(phaseAt(timeline, OPEN + 30_000).transition).toBe('resumed')
+    expect(phaseAt(timeline, OPEN + 10_000).transition).toBe('work-entered')
   })
 })

@@ -6,7 +6,11 @@
  * order their keys came in, that a report which says something else does not,
  * and that the diff names what moved.
  */
-import { diffSnapshots, hashOf, parseArgs, stableJson, workoutOf } from '../report-snapshot.mjs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { diffSnapshots, hashOf, parseArgs, scriptOf, stableJson, workoutOf } from '../report-snapshot.mjs'
 
 describe('stableJson and hashOf', () => {
   it('reads the same whatever order the keys were written in', () => {
@@ -97,5 +101,31 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--out', 'x.json'])).toThrow(/at least one/)
     expect(() => parseArgs(['--pc'])).toThrow(/needs a value/)
     expect(() => parseArgs(['--everything'])).toThrow(/unknown argument/)
+  })
+})
+
+describe('scriptOf', () => {
+  const dirs = []
+  const capture = (row) => {
+    const dir = mkdtempSync(join(tmpdir(), 'snapshot-'))
+    dirs.push(dir)
+    if (row !== undefined) writeFileSync(join(dir, 'drive.json'), typeof row === 'string' ? row : JSON.stringify(row))
+    return dir
+  }
+  afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
+  it('reads the script a scripted drive was sent, from its row', () => {
+    expect(scriptOf(capture({ script: { name: 'pause', steps: 'work~1~20030~3000' } }))).toBe('work~1~20030~3000')
+  })
+
+  it('reads it from the link, on a row written before rows named it', () => {
+    expect(scriptOf(capture({ url: 'http://127.0.0.1:9/qa/run?workout=x&script=work~1~20030~3000%2Cexit~300' }))).toBe('work~1~20030~3000,exit~300')
+    expect(scriptOf(capture({ url: 'punchcraft://qa/run?workout=x&script=exit~300' }))).toBe('exit~300')
+  })
+
+  it('is null for a plain drive, a capture with no row, and a row it cannot read', () => {
+    expect(scriptOf(capture({ url: 'http://127.0.0.1:9/qa/run?workout=x' }))).toBeNull()
+    expect(scriptOf(capture())).toBeNull()
+    expect(scriptOf(capture('not json'))).toBeNull()
   })
 })
