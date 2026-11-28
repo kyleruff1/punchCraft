@@ -53,6 +53,20 @@ describe('parseQaRunParams', () => {
     expect(none.ok && 'script' in none.request).toBe(false)
   })
 
+  it('reads the click switch, and carries it only when it is on', () => {
+    const on = parseQaRunParams({ workout: 'body-work', click: '1' })
+    expect(on.ok && on.request.click).toBe(true)
+    // Off and absent are the same request: the athlete's own setting stands.
+    const off = parseQaRunParams({ workout: 'body-work', click: '0' })
+    expect(off.ok && 'click' in off.request).toBe(false)
+    const absent = parseQaRunParams({ workout: 'body-work' })
+    expect(absent.ok && 'click' in absent.request).toBe(false)
+    expect(parseQaRunParams({ workout: 'body-work', click: 'loud' })).toEqual({
+      ok: false,
+      errors: ["click: expected a boolean, got 'loud'"],
+    })
+  })
+
   it('defaults: numbers vocabulary, no sim, no autostart, flag untouched', () => {
     const r = parseQaRunParams({ workout: 'three-round-fundamentals' })
     expect(r).toEqual({

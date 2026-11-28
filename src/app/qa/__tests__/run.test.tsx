@@ -147,6 +147,33 @@ describe('qa/run', () => {
     expect(blocked[0]?.fields.requestedScript?.value).toBe('work~1~20030~3000')
   })
 
+  it('stages the click aloud in QA mode, and says so in the run record', () => {
+    useQaStore.getState().setEnabled(true)
+    mockParams = { workout: 'heavy-hands', autostart: '1', click: '1' }
+    render()
+    expect(useQaStore.getState().run?.click).toBe(true)
+    expect(logged('workout.qa.run')[0]?.fields.click?.value).toBe(true)
+    expect(logged('workout.qa.run.blocked')).toHaveLength(0)
+  })
+
+  it('does not stage the click with QA mode off: what the athlete hears is not a link’s to change', () => {
+    mockParams = { workout: 'heavy-hands', click: '1' }
+    render()
+    expect(useQaStore.getState().run && 'click' in useQaStore.getState().run!).toBe(false)
+    expect(logged('workout.qa.run')[0]?.fields.click?.value).toBe(false)
+    const blocked = logged('workout.qa.run.blocked')
+    expect(blocked).toHaveLength(1)
+    expect(blocked[0]?.fields.requestedClick?.value).toBe(true)
+  })
+
+  it('leaves the click as the athlete set it on a plain drive', () => {
+    useQaStore.getState().setEnabled(true)
+    mockParams = { workout: 'heavy-hands', autostart: '1' }
+    render()
+    expect(useQaStore.getState().run && 'click' in useQaStore.getState().run!).toBe(false)
+    expect(logged('workout.qa.run')[0]?.fields.click?.value).toBe(false)
+  })
+
   it('logs a plain drive’s script as null: the field is there, so a judge can ask for it', () => {
     useQaStore.getState().setEnabled(true)
     mockParams = { workout: 'heavy-hands', autostart: '1' }

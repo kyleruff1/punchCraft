@@ -45,6 +45,13 @@ export interface QaRunRequest {
    * stages it only in QA mode, as it does autostart.
    */
   script?: QaScriptStep[]
+  /**
+   * Make the click audible for this run, whatever the athlete's setting. It
+   * is off by default, and a muted click builds no loop at all — so a drive
+   * that is to judge where the click sounds has to ask for it. Staged only in
+   * QA mode, and never written to the setting.
+   */
+  click?: boolean
 }
 
 export type QaRunParseResult = { ok: true; request: QaRunRequest } | { ok: false; errors: string[] }
@@ -105,6 +112,7 @@ export function parseQaRunParams(raw: RawParams): QaRunParseResult {
   const simForce = parseFlag(first(raw, 'simForce'), 'simForce', errors) ?? false
   const autostart = parseFlag(first(raw, 'autostart'), 'autostart', errors) ?? false
   const qa = parseFlag(first(raw, 'qa'), 'qa', errors)
+  const click = parseFlag(first(raw, 'click'), 'click', errors)
 
   let simBpm: number | undefined
   const simBpmRaw = first(raw, 'simBpm')
@@ -144,6 +152,7 @@ export function parseQaRunParams(raw: RawParams): QaRunParseResult {
       ...(qa !== undefined ? { qa } : {}),
       ...(nonce !== undefined && nonce !== '' ? { nonce } : {}),
       ...(script !== undefined ? { script } : {}),
+      ...(click === true ? { click } : {}),
     },
   }
 }

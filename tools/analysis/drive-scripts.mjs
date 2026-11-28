@@ -28,6 +28,7 @@ export const RESUME_AFTER_RETURN_MS = 2_000
  * @property {string} name
  * @property {string} steps the `script=` value for the QA link; '' for none
  * @property {boolean} wholeWorkout the drive must run to the last bell
+ * @property {boolean} click the click is played aloud — it is muted by default, and a muted click builds no loop to judge
  * @property {number} holdsMs time the script holds the workout paused — added to the drive's budget
  * @property {{ phase: 'work' | 'rest', roundIndex: number, afterMs: number, forMs: number }[]} away
  *   when the driver sends the app away: so long after a round's `work-entered`
@@ -49,7 +50,7 @@ export function driveScript(name, manifest) {
 
   if (name === 'leave') {
     // Three tenths of a second into a bell that rings for 1.18 s.
-    return { name, steps: 'exit~300', wholeWorkout: true, holdsMs: 0, away: [] }
+    return { name, steps: 'exit~300', wholeWorkout: true, click: true, holdsMs: 0, away: [] }
   }
 
   if (name === 'away') {
@@ -57,6 +58,7 @@ export function driveScript(name, manifest) {
       name,
       steps: `return~${RESUME_AFTER_RETURN_MS}`,
       wholeWorkout: false,
+      click: true,
       // The driver's absences and the wait after each return stand in for holds.
       holdsMs: 2 * (AWAY_FOR_MS + RESUME_AFTER_RETURN_MS),
       away: [
@@ -98,6 +100,7 @@ export function driveScript(name, manifest) {
         .map((p) => (p.kind === 'countdown' ? `countdown~${p.atMs}~${p.holdMs}` : `${p.kind}~${p.round}~${p.atMs}~${p.holdMs}`))
         .join(','),
       wholeWorkout: false,
+      click: true,
       holdsMs: pauses.reduce((sum, p) => sum + p.holdMs, 0),
       away: [],
     }

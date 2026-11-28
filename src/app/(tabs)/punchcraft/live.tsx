@@ -357,7 +357,9 @@ export default function LiveScreen(): React.JSX.Element {
     voice,
     haptics,
     backdrop: backdropBus,
-    clickAudible: clickEnabled,
+    // A suite's drive can ask for the click aloud (`click=1`, QA mode only):
+    // muted, it builds no loop, and there is nothing to hold against the rings.
+    clickAudible: clickEnabled || qaRun?.click === true,
   })
 
   // THE missing wire (Kyle 2026-09-04: flipped the radio, "still running

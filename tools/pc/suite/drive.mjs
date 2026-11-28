@@ -92,6 +92,7 @@ export function driveState(records, { firstRoundOnly = true } = {}) {
  * @param {boolean} [options.record] and keep it, as `sound.webm`
  * @param {string | null} [options.fault] break the app on purpose, to prove the gate (`faults.mjs`)
  * @param {string} [options.script] the steps of a scripted drive, for the QA link (`drive-scripts.mjs`)
+ * @param {boolean} [options.click] play the click aloud for this run
  * @returns {Promise<Drive>}
  */
 export async function driveWorkout({
@@ -107,10 +108,11 @@ export async function driveWorkout({
   record = false,
   fault = null,
   script = '',
+  click = false,
 }) {
   mkdirSync(dir, { recursive: true })
   const startedAt = performance.now()
-  const url = `${baseUrl}qa/run?${runQuery({ workout: job.workoutId, vocab: job.vocab, sim, nonce, script })}`
+  const url = `${baseUrl}qa/run?${runQuery({ workout: job.workoutId, vocab: job.vocab, sim, nonce, script, click })}`
   const browser = await launchBrowser(executable)
   let page
   /** @type {Drive} */

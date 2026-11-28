@@ -30,6 +30,10 @@ describe('every script', () => {
     expect(stepsOf(name).length).toBeGreaterThan(0)
   })
 
+  it.each(SCRIPT_NAMES)('%s plays the click aloud: muted, the app builds no loop to judge', (name) => {
+    expect(driveScript(name, MANIFEST).click).toBe(true)
+  })
+
   it('refuses a name it does not know, and a manifest with no rounds', () => {
     expect(() => driveScript('nap', MANIFEST)).toThrow(/unknown script 'nap' \(known: pause, leave, away\)/)
     expect(() => driveScript('pause', {})).toThrow(/describes no round/)
@@ -79,7 +83,7 @@ describe('pause', () => {
 
 describe('leave', () => {
   it('runs the whole workout, then goes out by Exit inside the closing bell', () => {
-    expect(driveScript('leave', MANIFEST)).toEqual({ name: 'leave', steps: 'exit~300', wholeWorkout: true, holdsMs: 0, away: [] })
+    expect(driveScript('leave', MANIFEST)).toEqual({ name: 'leave', steps: 'exit~300', wholeWorkout: true, click: true, holdsMs: 0, away: [] })
   })
 })
 
@@ -106,5 +110,12 @@ describe('the link', () => {
     const scripted = runQuery({ workout: 'quick-one-two', vocab: 'numbers', sim: 'captured-jam', nonce: 'n', script: 'work~1~20030~3000,exit~300' })
     // `~` and the digits need no escaping; the comma does.
     expect(scripted).toContain('&script=work~1~20030~3000%2Cexit~300')
+  })
+
+  it('asks for the click aloud only when the drive wants it', () => {
+    const run = { workout: 'quick-one-two', vocab: 'numbers', sim: 'captured-jam', nonce: 'n' }
+    expect(runQuery(run)).not.toContain('click=')
+    expect(runQuery({ ...run, click: false })).not.toContain('click=')
+    expect(runQuery({ ...run, click: true })).toMatch(/&click=1$/)
   })
 })

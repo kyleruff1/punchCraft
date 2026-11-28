@@ -60,6 +60,8 @@ export interface StagedQaRun {
   nonce?: string
   /** What the drive does to itself after Hit It; absent for a plain drive. */
   script?: QaScriptStep[]
+  /** The click is audible for this run whatever the setting says; absent otherwise. */
+  click?: boolean
   /** `performance.now()` at staging — the suite joins on this clock. */
   requestedAtMs: number
   /** Flipped by the live screen the moment it presses Hit It. */

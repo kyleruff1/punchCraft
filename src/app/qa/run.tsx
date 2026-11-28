@@ -136,11 +136,20 @@ export default function QaRunLauncher(): React.JSX.Element {
     // A script pauses, resumes and leaves a workout: as privileged as
     // pressing Hit It, and gated the same way.
     const script = qaEnabled ? request.script : undefined
-    if (autostart !== request.autostart || sim !== request.sim || script !== request.script) {
+    // The click, audible for this run only. It changes what the athlete
+    // hears, so it is a suite's to ask for and nobody else's.
+    const click = qaEnabled && request.click === true
+    const blocked =
+      autostart !== request.autostart ||
+      sim !== request.sim ||
+      script !== request.script ||
+      click !== (request.click === true)
+    if (blocked) {
       logger.warn('workout.qa.run.blocked', 'QA mode is off; autostart/sim/script ignored', {
         requestedAutostart: safe(request.autostart),
         requestedSim: safe(request.sim),
         requestedScript: safe(request.script ? formatQaScript(request.script) : null),
+        requestedClick: safe(request.click === true),
       })
     }
 
@@ -154,6 +163,7 @@ export default function QaRunLauncher(): React.JSX.Element {
       ...(request.seed !== undefined ? { seed: request.seed } : {}),
       ...(request.nonce !== undefined ? { nonce: request.nonce } : {}),
       ...(script !== undefined ? { script } : {}),
+      ...(click ? { click } : {}),
       requestedAtMs: performance.now(),
       autostartConsumed: false,
     })
@@ -174,6 +184,8 @@ export default function QaRunLauncher(): React.JSX.Element {
       // ignores the parameter and logs no such field — which is how a drive
       // tells a script that ran from one that was never read.
       script: safe(script ? formatQaScript(script) : null),
+      // Whether this run plays the click aloud because the link asked.
+      click: safe(click),
       qaEnabled: safe(qaEnabled),
       dev: safe(__DEV__),
       gitSha: safe(build.gitSha),
@@ -196,7 +208,7 @@ export default function QaRunLauncher(): React.JSX.Element {
     setOutcome({
       kind: 'staged',
       request: { ...request, autostart, sim },
-      blocked: autostart !== request.autostart || sim !== request.sim || script !== request.script,
+      blocked,
     })
 
     navigateTimer.current = setTimeout(() => {
