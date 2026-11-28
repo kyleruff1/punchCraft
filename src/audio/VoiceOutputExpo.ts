@@ -400,8 +400,15 @@ export class VoiceOutputExpo implements VoiceOutputPort {
    * set-dependent drift Kyle heard, 2026-09-03). Membership = "at 0, ready".
    */
   private readonly clickScriptArmed = new Set<number>()
-  /** Per-module play generation, so a scheduled pre-arm never seeks a player that has since replayed. */
+  /**
+   * Each module's latest play generation, so a scheduled pre-arm never seeks
+   * a player that has since replayed. The numbers come from one counter that
+   * never restarts (`clickScriptSerial`), so clearing or deleting an entry —
+   * a pause, an eviction, a one-shot release — can never let a stale timer
+   * match a fresh play (N-26).
+   */
   private readonly clickScriptGen = new Map<number, number>()
+  private clickScriptSerial = 0
 
   /**
    * Strictly monotonic for the life of this instance, bumped by BOTH
@@ -1354,7 +1361,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
       // silence).
       const armed = this.clickScriptArmed.has(clip.module)
       this.clickScriptArmed.delete(clip.module)
-      const gen = (this.clickScriptGen.get(clip.module) ?? 0) + 1
+      const gen = (this.clickScriptSerial += 1)
       this.clickScriptGen.set(clip.module, gen)
       this.clickScriptPlayer = player
       player.volume = this.callsMuted() ? 0 : this.volumes.voice
@@ -1464,6 +1471,10 @@ export class VoiceOutputExpo implements VoiceOutputPort {
         const once = (path: string): void => {
           if (spoken) return
           spoken = true
+          // The rewind is async. If the workout was paused (or the clip sent
+          // again) while it settled, this play is no longer wanted: a call
+          // sent just before a pause must not start inside it.
+          if (this.clickScriptGen.get(module) !== gen) return
           speak(path)
         }
         const fallback = this.schedule(() => once('seek-stalled'), 750)
@@ -1956,11 +1967,9 @@ export class VoiceOutputExpo implements VoiceOutputPort {
     for (const player of this.clickScriptPlayers.values()) releaseAudioPlayer(player)
     this.clickScriptPlayers.clear()
     this.clickScriptArmed.clear()
-    // clickScriptGen is deliberately NOT cleared. It holds no native handle —
-    // only a monotonic per-module counter that in-flight pre-arm timers
-    // captured and compare against. Clearing it restarts those counters at 1,
-    // so a stale timer from before the release would match a fresh generation
-    // and write a dead player into the live cache.
+    // clickScriptGen is left as it is. Its numbers come from one counter that
+    // never restarts, so a stale timer can never match a later play whether
+    // the map is cleared or not (N-26); there is nothing to gain by clearing.
     this.clickScriptPlayer = null
     for (const player of this.oneShotPlayers) releaseAudioPlayer(player)
     this.oneShotPlayers.clear()
