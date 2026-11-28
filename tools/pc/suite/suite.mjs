@@ -29,6 +29,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 import { ceremoniesText } from '../../analysis/ceremonies.mjs'
+import { driveScript, SCRIPT_NAMES } from '../../analysis/drive-scripts.mjs'
 import {
   aggregateVerdicts,
   budgetMs,
@@ -96,6 +97,8 @@ export function parseArgs(argv) {
     record: false,
     soundGate: 'fail',
     fault: null,
+    /** A scripted drive: `pause`, `leave` or `away` (`drive-scripts.mjs`). */
+    script: /** @type {string | null} */ (null),
     /** How many drives at once; null until `main` asks the machine. */
     jobs: /** @type {number | null} */ (null),
   }
@@ -116,6 +119,7 @@ export function parseArgs(argv) {
     else if (flag === '--record') args.record = true
     else if (flag === '--sound-gate') args.soundGate = value()
     else if (flag === '--fault') args.fault = value()
+    else if (flag === '--script') args.script = value()
     else if (flag === '--jobs') args.jobs = Number(value())
     else throw new Error(`unknown argument: ${argv[i]}`)
   }
@@ -131,6 +135,9 @@ export function parseArgs(argv) {
   }
   if (args.fault !== null && !args.sound)
     throw new Error('--fault needs the sound tap: drop --no-sound')
+  if (args.script !== null && !SCRIPT_NAMES.includes(args.script)) {
+    throw new Error(`--script is one of ${SCRIPT_NAMES.join(', ')}, not ${args.script}`)
+  }
   if (args.jobs !== null && !(Number.isInteger(args.jobs) && args.jobs >= 1)) {
     throw new Error('--jobs is a whole number, 1 or more')
   }
@@ -405,9 +412,14 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
   const dir = path.join(suiteDir, job.dirName)
   const manifestPath = path.join(MANIFESTS_DIR, job.manifestFile)
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  // A scripted drive: the steps the app runs on itself, and how far it goes.
+  const scripted = args.script ? driveScript(args.script, manifest) : null
+  const wholeWorkout = args.full || scripted?.wholeWorkout === true
   // A round-1 run goes on through the rest that follows, to the next bell.
-  const firstRest = args.full ? 0 : (manifest.scheduleMs?.[0]?.restMs ?? 0)
-  const budget = budgetMs(manifest, { firstRoundOnly: !args.full }) + firstRest
+  const firstRest = wholeWorkout ? 0 : (manifest.scheduleMs?.[0]?.restMs ?? 0)
+  // The time a script holds the workout paused is time the drive takes.
+  const budget =
+    budgetMs(manifest, { firstRoundOnly: !wholeWorkout }) + firstRest + (scripted?.holdsMs ?? 0)
   const nonce = `pc-${suiteId}-${job.dirName}`
   // Several drives run at once, so a drive's lines are kept and printed
   // together when it is done; only its start is announced as it happens.
@@ -418,13 +430,14 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     baseUrl,
     job,
     sim: args.sim,
-    firstRoundOnly: !args.full,
+    firstRoundOnly: !wholeWorkout,
     budgetMs: budget,
     nonce,
     dir,
     sound: args.sound,
     record: args.record,
     fault: args.fault,
+    script: scripted?.steps ?? '',
   })
   const sound = drive.sound ? soundReport(drive.records, drive.sound, soundLimits()) : null
   if (sound) {
@@ -445,7 +458,7 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
   const reached = driveState(drive.records).workEntered
   const judged = reached
     ? correlate(dir, manifestPath, {
-        wholeWorkout: args.full === true,
+        wholeWorkout,
         endedCleanly: endedAsMeant(drive),
       })
     : { verifyExit: null, stats: null, roundsJudged: null, ceremonies: null, health: null }

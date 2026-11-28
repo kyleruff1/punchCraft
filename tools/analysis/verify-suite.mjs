@@ -188,9 +188,9 @@ export function buildRunUrl(run) {
  * `/qa/run?…` as a page. The same route reads both, and the two drives are
  * only comparable if they asked it for the same thing.
  *
- * @param {{ workout: string, vocab: string, sim?: string, simForce?: boolean, simBpm?: number, nonce: string }} run
+ * @param {{ workout: string, vocab: string, sim?: string, simForce?: boolean, simBpm?: number, nonce: string, script?: string }} run
  */
-export function runQuery({ workout, vocab, sim, simForce, simBpm, nonce }) {
+export function runQuery({ workout, vocab, sim, simForce, simBpm, nonce, script }) {
   const params = [
     ['workout', workout],
     ['vocab', vocab],
@@ -199,6 +199,8 @@ export function runQuery({ workout, vocab, sim, simForce, simBpm, nonce }) {
     ...(simBpm !== undefined ? [['simBpm', String(simBpm)]] : []),
     ['autostart', '1'],
     ['nonce', nonce],
+    // What the drive does to itself after Hit It (`drive-scripts.mjs`).
+    ...(script ? [['script', script]] : []),
   ]
   return params.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')
 }

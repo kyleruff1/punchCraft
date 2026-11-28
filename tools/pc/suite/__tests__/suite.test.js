@@ -89,6 +89,7 @@ describe('parseArgs', () => {
       record: false,
       soundGate: 'fail',
       fault: null,
+      script: null,
       jobs: null,
     })
   })
@@ -137,9 +138,18 @@ describe('parseArgs', () => {
       record: false,
       soundGate: 'fail',
       fault: null,
+      script: null,
       jobs: null,
     })
   })
+  it('takes a scripted drive by name, and only one it knows', () => {
+    expect(parseArgs(['--script', 'pause']).script).toBe('pause')
+    expect(parseArgs(['--script=away']).script).toBe('away')
+    expect(() => parseArgs(['--script', 'nap'])).toThrow(
+      /--script is one of pause, leave, away, not nap/,
+    )
+  })
+
   it('refuses what it does not know rather than running something else', () => {
     expect(() => parseArgs(['--first-round-only'])).toThrow(/unknown argument: --first-round-only/)
     expect(() => parseArgs(['--vocab', 'french'])).toThrow(/numbers, techniques or both/)
