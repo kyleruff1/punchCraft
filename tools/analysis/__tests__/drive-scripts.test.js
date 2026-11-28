@@ -5,7 +5,17 @@
  * own reader, so every script here is put through it.
  */
 import { parseQaScript } from '../../../src/state/qaScript'
-import { AWAY_FOR_MS, driveScript, RESUME_AFTER_RETURN_MS, SCRIPT_NAMES } from '../drive-scripts.mjs'
+import {
+  absenceOpening,
+  AWAY_FOR_MS,
+  driveScript,
+  endsOnAPause,
+  LINGERING_PAUSE_GRACE_MS,
+  lingeringPause,
+  RESUME_AFTER_RETURN_MS,
+  SCRIPT_NAMES,
+  scriptedDriveEnd,
+} from '../drive-scripts.mjs'
 import { runQuery } from '../verify-suite.mjs'
 
 const MANIFEST = {
@@ -83,7 +93,7 @@ describe('pause', () => {
 
 describe('leave', () => {
   it('runs the whole workout, then goes out by Exit inside the closing bell', () => {
-    expect(driveScript('leave', MANIFEST)).toEqual({ name: 'leave', steps: 'exit~300', wholeWorkout: true, click: true, holdsMs: 0, away: [] })
+    expect(driveScript('leave', MANIFEST)).toEqual({ name: 'leave', steps: 'exit~300', wholeWorkout: true, click: true, holdsMs: 0, longestHoldMs: 0, away: [] })
   })
 })
 
@@ -117,5 +127,45 @@ describe('the link', () => {
     expect(runQuery(run)).not.toContain('click=')
     expect(runQuery({ ...run, click: false })).not.toContain('click=')
     expect(runQuery({ ...run, click: true })).toMatch(/&click=1$/)
+  })
+})
+
+describe('what the driver reads from the log as a scripted drive runs', () => {
+  const b = (transition, roundIndex, monotonicTimeMs = 0) => ({ transition, roundIndex, monotonicTimeMs })
+
+  it('times an absence from the bell that opens its phase, once that bell is in the log', () => {
+    const [inRound, inRest] = driveScript('away', MANIFEST).away
+    const log = [b('countdown-entered', -1), b('work-entered', 0, 31_000)]
+    expect(absenceOpening(inRound, log)).toEqual(log[1])
+    expect(absenceOpening(inRest, log)).toBeUndefined()
+    expect(absenceOpening(inRest, [...log, b('rest-entered', 0, 271_000)])).toMatchObject({ monotonicTimeMs: 271_000 })
+  })
+
+  it('ends a round-1 drive at the bell of round 2, and a whole one at the last', () => {
+    const r1 = [b('work-entered', 0), b('rest-entered', 0)]
+    expect(scriptedDriveEnd(r1, { wholeWorkout: false })).toBeNull()
+    expect(scriptedDriveEnd([...r1, b('work-entered', 1)], { wholeWorkout: false })).toBe('work-entered')
+    expect(scriptedDriveEnd([...r1, b('work-entered', 1)], { wholeWorkout: true })).toBeNull()
+    expect(scriptedDriveEnd([...r1, b('work-entered', 1), b('completed', 1)], { wholeWorkout: true })).toBe('completed')
+    // A one-round workout simply completes; a stopped one is over too.
+    expect(scriptedDriveEnd([...r1, b('completed', 0)], { wholeWorkout: false })).toBe('completed')
+    expect(scriptedDriveEnd([b('work-entered', 0), b('cancelled', 0)], { wholeWorkout: true })).toBe('cancelled')
+  })
+
+  it('knows a log that ends on a pause nothing has resumed', () => {
+    expect(endsOnAPause([b('work-entered', 0), b('paused', 0)])).toBe(true)
+    expect(endsOnAPause([b('work-entered', 0), b('paused', 0), b('resumed', 0)])).toBe(false)
+    expect(endsOnAPause([])).toBe(false)
+  })
+
+  it('gives up on a pause that outstands the longest the script holds one', () => {
+    const pause = driveScript('pause', MANIFEST)
+    expect(pause.longestHoldMs).toBe(3_000)
+    expect(lingeringPause(pause, 3_000 + LINGERING_PAUSE_GRACE_MS)).toBeNull()
+    expect(lingeringPause(pause, 3_001 + LINGERING_PAUSE_GRACE_MS)).toBe(
+      'the workout was paused and nothing resumed it within 18 s — the longest the script holds one is 3 s',
+    )
+    // Away holds the workout for the absence and the wait after it.
+    expect(driveScript('away', MANIFEST).longestHoldMs).toBe(AWAY_FOR_MS + RESUME_AFTER_RETURN_MS)
   })
 })

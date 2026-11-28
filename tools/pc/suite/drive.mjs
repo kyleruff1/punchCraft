@@ -7,9 +7,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { absenceOpening, endsOnAPause, lingeringPause } from '../../analysis/drive-scripts.mjs'
 import { runQuery } from '../../analysis/verify-suite.mjs'
 import { launchBrowser, openPage, sleep } from '../app/cdp.mjs'
-import { codeOf, fieldsOf, logcatText, otherConsoleText } from './capture.mjs'
+import { codeOf, fieldsOf, logcatText, otherConsoleText, recordsOf } from './capture.mjs'
 import { faultSource } from './faults.mjs'
 import { SOUND_BINDING, soundTapSource } from './soundTap.mjs'
 
@@ -93,6 +94,7 @@ export function driveState(records, { firstRoundOnly = true } = {}) {
  * @param {string | null} [options.fault] break the app on purpose, to prove the gate (`faults.mjs`)
  * @param {string} [options.script] the steps of a scripted drive, for the QA link (`drive-scripts.mjs`)
  * @param {boolean} [options.click] play the click aloud for this run
+ * @param {import('../../analysis/drive-scripts.mjs').DriveScript | null} [options.scripted] the script itself: when to send the page away, and how long a pause may stand
  * @returns {Promise<Drive>}
  */
 export async function driveWorkout({
@@ -109,6 +111,7 @@ export async function driveWorkout({
   fault = null,
   script = '',
   click = false,
+  scripted = null,
 }) {
   mkdirSync(dir, { recursive: true })
   const startedAt = performance.now()
@@ -159,9 +162,44 @@ export async function driveWorkout({
     heardFrom = heard.length
     const linkAt = performance.now()
     await page.goto(url)
+    // A scripted drive's absences, each timed from the bell that opens its phase.
+    const absences = (scripted?.away ?? []).map((absence) => ({
+      ...absence,
+      /** When to send the page away, on this process’s clock; null until its bell is in the log. */
+      dueAt: /** @type {number | null} */ (null),
+      done: false,
+    }))
+    /** When the log was first seen to end on a pause. */
+    let pausedSince = /** @type {number | null} */ (null)
     for (;;) {
       const state = driveState(page.records.slice(from), { firstRoundOnly })
       const waited = performance.now() - linkAt
+      if (scripted) {
+        const boundaries = recordsOf(page.records.slice(from), 'workout.round.boundary').map(
+          fieldsOf,
+        )
+        pausedSince = endsOnAPause(boundaries) ? (pausedSince ?? performance.now()) : null
+        const lingering =
+          pausedSince === null ? null : lingeringPause(scripted, performance.now() - pausedSince)
+        if (lingering) drive.reason = lingering
+        for (const absence of absences.filter((a) => a.dueAt === null)) {
+          const opened = absenceOpening(absence, boundaries)
+          if (!opened) continue
+          // The bell is stamped on the page's clock; ask the page the time to place it on ours.
+          const pageNow = Number(await page.evaluate('performance.now()'))
+          absence.dueAt = performance.now() + absence.afterMs - (pageNow - opened.monotonicTimeMs)
+        }
+        const due = absences.find(
+          (a) => !a.done && a.dueAt !== null && performance.now() >= a.dueAt,
+        )
+        if (due && drive.reason === null) {
+          due.done = true
+          await page.away()
+          await sleep(due.forMs)
+          await page.back()
+          continue
+        }
+      }
       if (state.refused) drive.reason = state.refused
       else if (!state.started && waited > START_TIMEOUT_MS) drive.reason = 'never-started'
       else if (state.ended === null && waited > budgetMs) drive.reason = 'over-budget'
@@ -169,7 +207,14 @@ export async function driveWorkout({
         drive.ended = state.ended
         break
       }
-      await sleep(250)
+      // Wake for an absence that falls due before the next look.
+      const next = Math.min(
+        250,
+        ...absences
+          .filter((a) => !a.done && a.dueAt !== null)
+          .map((a) => Math.max(0, /** @type {number} */ (a.dueAt) - performance.now())),
+      )
+      await sleep(next)
     }
     drive.visibility = String(
       await page.evaluate('document.visibilityState').catch(() => 'unknown'),

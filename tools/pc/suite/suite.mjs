@@ -452,6 +452,7 @@ async function runJob({ job, args, executable, baseUrl, suiteId, suiteDir, hostS
     fault: args.fault,
     script: scripted?.steps ?? '',
     click: scripted?.click === true,
+    scripted,
   })
   const sound = drive.sound ? soundReport(drive.records, drive.sound, soundLimits()) : null
   if (sound) {

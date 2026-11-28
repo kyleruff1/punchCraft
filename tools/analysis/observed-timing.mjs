@@ -304,13 +304,21 @@ export function parseTokenDue(text) {
 }
 
 export function parseBoundaries(text) {
-  return recordsWithTag(text, 'workout.round.boundary').map(({ ts, body }) => ({
-    ts,
-    transition: extractField(body, 'transition'),
-    roundIndex: numField(body, 'roundIndex'),
-    workElapsedMs: numField(body, 'workElapsedMs'),
-    monotonicTimeMs: numField(body, 'monotonicTimeMs'),
-  }))
+  return recordsWithTag(text, 'workout.round.boundary').map(({ ts, body }) => {
+    // What a pause is holding, and who asked for it: on a `paused` record
+    // only, so every other record reads exactly as it always has.
+    const heldPhase = extractField(body, 'heldPhase')
+    const reason = extractField(body, 'reason')
+    return {
+      ts,
+      transition: extractField(body, 'transition'),
+      roundIndex: numField(body, 'roundIndex'),
+      workElapsedMs: numField(body, 'workElapsedMs'),
+      monotonicTimeMs: numField(body, 'monotonicTimeMs'),
+      ...(heldPhase !== undefined ? { heldPhase } : {}),
+      ...(reason !== undefined ? { reason } : {}),
+    }
+  })
 }
 
 export function parseBuild(text) {

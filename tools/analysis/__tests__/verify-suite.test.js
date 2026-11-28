@@ -18,6 +18,7 @@ import {
   launchIntentArgs,
   ledgerRows,
   parseArgs,
+  planDrive,
   parseAudioTrackReading,
   parseCompactStats,
   parseVolumeGet,
@@ -145,6 +146,10 @@ describe('args', () => {
   it('defaults the timing gate to fail and rejects anything else', () => {
     // Staging is over. `warn` established the baseline (41 calls at or past
     // the punch across 24 drives); `fail` is what keeps it from coming back.
+    expect(parseArgs(['--all', '--script=away']).script).toBe('away')
+    expect(parseArgs(['--all']).script).toBeUndefined()
+    expect(() => parseArgs(['--all', '--script=nap'])).toThrow(/--script must be one of pause, leave, away, got 'nap'/)
+    expect(() => parseArgs(['--all', '--script=pause', '--first-round-only'])).toThrow(/--script decides how far/)
     expect(parseArgs(['--all']).timingGate).toBe('fail')
     expect(parseArgs(['--all', '--timing-gate=warn']).timingGate).toBe('warn')
     expect(parseArgs(['--all', '--timing-gate=off']).timingGate).toBe('off')
@@ -456,6 +461,28 @@ describe('an emulator is a PC (findings doc, N-19)', () => {
       expect(workAxisLines('')).toEqual([])
     })
 
+    it('places the work clock stretch by stretch in a round that was paused', () => {
+      // The same kind of round, paused for three seconds between its two ring tokens.
+      const at = (ms) => `10:00:${String(Math.floor(ms / 1000)).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`
+      const timed = (ms, code, fields) => {
+        const [first, ...rest] = Object.entries(fields)
+        const show = (v) => (typeof v === 'string' ? `'${v}'` : String(v))
+        const line = (body) => `11-28 ${at(ms)} I/ReactNativeJS( 8286): ${body}`
+        return [line(`'[INFO] ${code}', 'm', { ${first[0]}: ${show(first[1])},`), ...rest.map(([k, v]) => line(`  ${k}: ${show(v)},`)), line('}')].join(NEWLINE)
+      }
+      const paused = [
+        timed(1_000, 'workout.round.boundary', { transition: 'work-entered', roundIndex: 0, workElapsedMs: 0, monotonicTimeMs: 101_012 }),
+        timed(3_000, 'workout.cue.tokenDue', { roundIndex: 0, workElapsedMs: 2_000, monotonicTimeMs: 103_000 }),
+        timed(4_000, 'workout.round.boundary', { transition: 'paused', roundIndex: 0, workElapsedMs: 3_000, monotonicTimeMs: 104_000, heldPhase: 'work' }),
+        timed(7_000, 'workout.round.boundary', { transition: 'resumed', roundIndex: 0, workElapsedMs: 3_000, monotonicTimeMs: 107_000 }),
+        timed(9_000, 'workout.cue.tokenDue', { roundIndex: 0, workElapsedMs: 5_000, monotonicTimeMs: 109_000 }),
+        '',
+      ].join(NEWLINE)
+      expect(workAxisLines(paused)).toEqual([
+        'round 0: paused 1 time(s) — 2 ring tokens place the work clock in 2 stretches (spread at most 0 ms) · boundary record 12 ms after its zero',
+      ])
+    })
+
     it('puts it in the summary, with no timing figure and a plain warning', () => {
       const md = renderSummaryMd(
         [{ workoutId: 'quick-one-two', vocab: 'numbers', verdict: 'PASS', verifyExit: 0, timingVerdict: 'NOT JUDGED', timingRefusal: 'the device is an emulator, and an emulator on this PC is a PC', workAxis: workAxisLines(capture), breathFloor: null, elapsedMs: 1000 }],
@@ -620,5 +647,41 @@ describe('how far a drive was meant to run', () => {
     expect(judgedSuffix({})).toBe('')
     // A row from before rows said keeps the bare exit code.
     expect(renderSummaryMd([row], meta)).toContain('| PASS |  | 0 |')
+  })
+})
+
+describe('planDrive', () => {
+  const MANIFEST = {
+    rounds: [
+      { roundIndex: 0, workDurationMs: 240_000, restAfterMs: 60_000, coachEvents: [] },
+      { roundIndex: 1, workDurationMs: 240_000, restAfterMs: 0, coachEvents: [] },
+    ],
+    scheduleMs: [
+      { workMs: 240_000, restMs: 60_000 },
+      { workMs: 240_000, restMs: 0 },
+    ],
+  }
+  const JOB = { workoutId: 'quick-one-two', vocab: 'numbers' }
+  const ARGS = { firstRoundOnly: false, sim: 'captured-jam', simForce: false }
+
+  it('is a plain drive as it always was, with no script', () => {
+    const plan = planDrive(JOB, MANIFEST, ARGS, 'n')
+    expect(plan).toMatchObject({ scripted: null, wholeWorkout: true, budget: budgetMs(MANIFEST) })
+    expect(plan.url).toBe(buildRunUrl({ workout: 'quick-one-two', vocab: 'numbers', sim: 'captured-jam', simForce: false, nonce: 'n' }))
+    expect(planDrive(JOB, MANIFEST, { ...ARGS, firstRoundOnly: true }, 'n')).toMatchObject({ wholeWorkout: false, budget: budgetMs(MANIFEST, { firstRoundOnly: true }) })
+  })
+
+  it('runs a pause script through round 1 and its rest, and gives it the time it holds', () => {
+    const plan = planDrive(JOB, MANIFEST, { ...ARGS, script: 'pause' }, 'n')
+    expect(plan.wholeWorkout).toBe(false)
+    expect(plan.budget).toBe(budgetMs(MANIFEST, { firstRoundOnly: true }) + 60_000 + plan.scripted.holdsMs)
+    expect(plan.url).toContain('&script=countdown~4030~1500%2C')
+    expect(plan.url).toMatch(/&click=1$/)
+  })
+
+  it('runs a leave script to the last bell', () => {
+    const plan = planDrive(JOB, MANIFEST, { ...ARGS, script: 'leave' }, 'n')
+    expect(plan).toMatchObject({ wholeWorkout: true, budget: budgetMs(MANIFEST) })
+    expect(plan.url).toContain('&script=exit~300&click=1')
   })
 })
