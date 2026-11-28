@@ -2275,7 +2275,186 @@ Not reproduced, so not changed.
 - **A round's calls are counted, not named**, and a rest with no authored
   script is not checked. Neither arises in the 22 samples' rests; the first
   is true of every round.
-- **N-24 to N-28 are open**, by decision: found, pinned, not fixed.
+- **N-24 to N-28 are open**, by decision: found, pinned, not fixed. Each
+  is now shown on a real build by a scripted drive (§3k).
+
+## 3k. The pause-drives batch
+
+**The ask:** drives that pause, leave and go away, as an athlete does — shown
+failing on today's build — and then the fixes they find, in a second pull
+request. This is the first half. Branch `feat/pause-drives`. Nothing in it
+changes what the app does: log lines, a QA-only script, and tools.
+
+### What landed
+
+| What | Commit |
+|---|---|
+| A boundary record says its own round (N-28), and what a pause is holding | `31b3aa96` |
+| A dropped call is logged | `9d0769c1` |
+| A round logs the plan it is about to run, with a hash of it | `afbb4ee3` |
+| A QA link can script a drive | `c8d8065c` |
+| What is sounding after a return, and when a spared bell is freed | `1b9e2745` |
+| Every judge's whole report, over every stored capture | `3f524d76` |
+| The PC suite can send a scripted drive | `48b114df` |
+| The judges read a pause | `3fd3e341` |
+| The tablet's timing analyzer declines a capture that holds a pause | `e4674ee9` |
+| A QA link can play the click aloud | `ee7dfd0c` |
+| What a paused drive must show | `f17dc665` |
+| `--script` on the three suites, and the driver's away step | `57ebeaf2` |
+
+**The script.** A QA link may carry `script=`: steps the app runs on itself
+from timers, never from its tick — pause at a round's work time and resume
+after a hold, pause in a rest or the countdown, resume once the app is back,
+leave by Exit after the workout ends. Only in QA mode, which a link cannot
+switch on. Each step leaves a record, and the run record echoes the script,
+so a build that ignored the parameter fails instead of passing a plain
+drive. Three named scripts (`tools/analysis/drive-scripts.mjs`):
+
+- **pause** — in the countdown; five times in round 1, off the 50 ms grid,
+  one just after a lead-in starts and one in the round's last 20 ms; twice
+  in the rest, in the rest line and in the countdown.
+- **leave** — the whole workout, then Exit 300 ms into the last bell.
+- **away** — away for 20 s mid-round and again mid-rest. The driver does
+  this: on a device, Home and then the app opened again from the launcher;
+  on the PC, another tab in front and the page frozen.
+
+All three play the click aloud. It is off by default, and a muted click
+builds no loop — so until this batch no drive had ever played one.
+
+**The judges read a pause.** Each turned log time into round time with one
+number per round, so after a pause everything read late by its length — a
+lead-in heard five seconds later was "missing" — and one took a pause for
+the end of the round and dropped what followed. `tools/analysis/pauses.mjs`
+gives them the round as stretches between pauses, each with its own offset,
+read off the ring tokens stamped in it. **No stored report moved:** every
+judge's whole report over 622 stored captures, 3,002 reports, is the same
+before and after (`report-snapshot.mjs`). The tablet's timing analyzer does
+not learn to read a pause; it declines a capture that holds one, as it
+declines an emulator's.
+
+**What a scripted drive must show** (`tools/analysis/scripted-drive.mjs`,
+from the log, so on any device): the script ran; each pause takes out of
+the round what it lasted, within 10 ms; the click is started only in work,
+and in its place in the beat; nothing is sent or starts to sound while
+paused; a ceremony is not taken up again after it finished; time away is not
+counted, nothing fires with nobody there, and on return the workout is
+paused and silent; the last bell, left inside, is spared and freed after
+its ring. **By ear, on the PC** (`sound.mjs`, `click.mjs`): a spoken clip
+nothing in the log started; a clip sounding on into a pause; the click
+outside a round, and a run of it started off the rings.
+
+### What it measured
+
+**The three scripts on One-Two, body-work and Three-Round Fundamentals**, today's build plus the log lines (`57ebeaf2`), on the PC and on three emulators at once. **All 18 fail, as they were written to:**
+
+| Script | Where | Verdict | What failed |
+|---|---|---|---|
+| pause | PC, 3 workouts | 3 FAIL | the click outside a round (74–81 s of it heard), the click off the rings after a resume, the rest line said again (5.9 s heard) |
+| pause | emulator, 3 workouts | 3 FAIL | the same, from the log; one step missed on all three (below) |
+| away | PC, 3 workouts | 3 FAIL | time away counted; back in work or rest, not paused; rings due in the absence in a burst on return, bars unlit |
+| away | emulator, 3 workouts | 3 FAIL | time away counted; back running, with the click, a call or the rest line sounding |
+| leave | PC, 3 workouts | 3 FAIL | the last bell cut by 46–70 ms, by ear and by the log; the click off the beat after a swap (N-30) |
+| leave | emulator, 3 workouts | 3 FAIL | the last bell cut by 154–217 ms; N-30 |
+
+Every scripted drive was also held to everything a plain drive is: the correlator passed every round it judged, and no lead-in or call was missing or extra.
+
+**The regression: nothing a plain drive does has moved.** All 22 on the PC, round 1 and its rest: 22 of 22 PASS, as in PR 399. All 22 whole workouts on four emulators (native build of `b26a906c`): 22 of 22 PASS — 63 of 63 rounds judged, 14,966 rings, none unlit, none late, the latest 16.4 ms.
+
+**The pauses themselves are exact.** On every drive each pause in work took
+out of the round what it lasted, to 0.2 ms, read off the ring tokens either
+side, on the PC; within 7.3 ms on the emulator. The correlator judged every paused round PASS; every ring lit.
+
+### Findings
+
+#### N-25 is real on a native build, and wider: the countdown too
+
+A pause resumed in a rest starts the click, which then plays through the
+rest — and so does one resumed in the countdown before round 1. On the PC
+with the click aloud: four starts outside a round, **81 s of click** heard
+across the countdown and the rest. On the emulator the same three starts on
+all three workouts.
+
+#### N-29 is real: after a resume the click is off the rings
+
+The loop is started again from its top wherever the round is in the beat.
+Heard on the PC at 378–385 ms off; on the emulator up to 437 ms.
+
+#### N-30 · A section's subdivision swap leaves the click 0.4 s off the beat · new
+
+Not a pause finding; the click check found it. A workout whose sections
+change subdivision swaps the click's loop 400 ms before the section's first
+ring (`METRONOME_SWAP_LEAD_MS`, so the rebuild lands in the setup gap), and
+starts the new loop from its top there. The beats fall on whole seconds of
+work time; the new loop's fall 0.4 s before them, for the rest of the
+section. On One-Two: swaps at 127.6 s and 183.6 s of round 1, heard 384 ms
+off on the PC. Every plain drive has it, and none ever played the click.
+The click is removable instrumentation and off by default; the fix N-29
+needs — start the loop where the round is in it — covers this too.
+
+#### N-24, seen: time away is counted, and the app comes back running and sounding
+
+On a native build, away 20 s mid-round: Android stops the app's timers, so
+nothing fires while it is gone — and the 20 s still count as round time. The
+calls that fell due are dropped as passed (five on One-Two). On return the
+workout is running, not paused, and **the click and a call are sounding**;
+back in a rest, **the rest line is**. On the PC the page frozen does the
+same, and ten rings fall due at once on return; four bars do not light all
+their rings.
+
+#### The rest line is said again after a pause late in the rest · new
+
+A pause in the rest's countdown resumes the rest line too, which finished
+some 38 s earlier, and it plays again from where it ended, over the
+countdown: **5.9 s of it heard on the PC**. The app logs "recovery resumed
+in place" for a line long over (seen on all three emulator drives). Cause,
+read in code and not yet pinned by a test: `RecoveryPlayer.pause()` marks
+itself paused whenever it has started, finished or not, and `playIfDue`
+resumes what is marked. The log judge warns of it on any device; the PC
+fails it by ear, as a voice nothing started.
+
+#### A lead-in cut by a pause is never taken up again
+
+Pause one just after it starts and, on resume, what was left of it is never
+said — 7.6 s of an 8 s lead-in on One-Two. Calls behave the same, and that
+may be right for a call; for a lead-in it is a sentence left unsaid. A soft
+finding, for a decision.
+
+#### N-31 · The closing bell is still cut — by how late its player starts · new
+
+N-21 spares a ringing bell when the screen is left and frees it once its length has passed since it was rung. But a player starts sounding some time after it is told to, so when that time is up the bell is not. The PC heard it cut on all three leave drives; the app's own observer says when the bell began to sound, and by that the bell is freed with **46–70 ms** of it left on the PC and **154–217 ms** on the emulator. The log judge passed it until it read the observer (`c8f75599`). On the emulator the bell was spared and freed exactly as N-21 meant — the rule, not the record, is what is short. The fix belongs to the second pull request: free it from when it began to sound.
+
+#### N-26 is narrower than §3j says
+
+Reaching it needs the same clip sent again within its own length plus
+200 ms of a pause. The sample workouts space a clip's repeats further
+apart than that, so no scripted drive can reach it; it stays pinned by its
+test.
+
+### Corrections to my own work in this batch
+
+- **Two judges of my own, written for a pause, were wrong on their first
+  paused capture.** A clip paused within 11 ms of its end read as ended, so
+  the countdown's chain was lost and read "broken"; and the chain then took
+  the stale rest line, "resumed" at its end, for its own next clip. A
+  resumed clip is now followed on its element, and a chain's next clip is
+  one started from its top.
+- **I called 380 ms off at 127.6 s a resume.** No pause was near it; it was
+  a section swap (N-30). Checked against the log before it was written up.
+- **The emulator missed one step of the pause script:** the pause aimed 20 ms
+  before the bell fired after it, because the chained timers ran late. So on
+  the emulator the last-tick pause was not driven; the PC drove it.
+- **A shell heredoc ate a backslash again**, in a test this time; jest
+  refused the file. Written with the edit tool, touched files scanned.
+
+### Still unproven
+
+- **All of it on the tablet**, as ever (§7) — leaving the app and coming
+  back above all: the emulator has the same native audio module, but the
+  tablet has not been asked.
+- **The fixes.** Every finding above is shown, not fixed; that is the
+  second pull request.
+- **What the app does with audio focus taken by another app** mid-round —
+  not in this batch.
 
 ---
 
@@ -2529,6 +2708,10 @@ and nothing below is settled by one:
 - **The five things found and not fixed** (§3j, N-24 to N-28) are worth
   meeting on the device before deciding which to fix: lock the screen or
   take a call mid-round (N-24) first.
+- **From the scripted drives (§3k):** the click heard after a resume
+  (N-29) and after a section swap (N-30); the closing bell heard to its end
+  after Exit (N-31); the avatar seen after a resume (N-27); and the app left
+  and come back to on the device itself — what sounds on return.
 
 **Bluetooth (H-3) — the one that matters most.**
 - Gloves connected → Velocity Lab → Live → back → start a workout → punches
