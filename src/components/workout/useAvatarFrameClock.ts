@@ -100,6 +100,31 @@ export function avatarFrameAtWorklet(
   return 'guard'
 }
 
+/**
+ * The pose for one frame of an adopted punch.
+ *
+ * A punch is timed in ticks of the transport that was running when it was
+ * adopted. A resume starts a NEW transport, from tick 0 (N-27): the punch's
+ * age against it is meaningless — negative by however far the round had run,
+ * which the pose clamps to "just begun", the strike. So a frame on a later
+ * transport than the punch's own shows guard, until the next punch is
+ * adopted on the new one.
+ */
+export function avatarStepForFrame(frame: {
+  /** The generation of the transport the punch was adopted on. */
+  adoptedGeneration: number
+  /** The generation running now. */
+  generation: number
+  elapsedMs: number
+  windowMs: number
+  isLast: boolean
+  pump: boolean
+}): AvatarStep {
+  'worklet'
+  if (frame.generation !== frame.adoptedGeneration) return 'guard'
+  return avatarFrameAtWorklet(frame.elapsedMs, frame.windowMs, frame.isLast, frame.pump)
+}
+
 /** Params driving one adopted-punch flip cycle. Null while no punch is shown. */
 export interface AvatarClockShown {
   /** Stable id — used by the effect to detect adoption changes. */
@@ -149,6 +174,8 @@ export function useAvatarFrameClock(
   // The shared values below let the worklet read authored params
   // without capturing the React closure — cross-runtime safe.
   const startedAtTick = useSharedValue(0)
+  /** The transport the adopted punch is timed on (`avatarStepForFrame`). */
+  const adoptedGeneration = useSharedValue(0)
   const windowMs = useSharedValue(0)
   const isLast = useSharedValue(false)
   const pump = useSharedValue(false)
@@ -168,6 +195,7 @@ export function useAvatarFrameClock(
     // uses the same `nowFrameTimestampMs`, so subtraction inside
     // the worklet stays in that domain.
     startedAtTick.value = sharedAnchorCurrentTick(anchor.value, nowFrameTimestampMs())
+    adoptedGeneration.value = anchor.value.generation
     windowMs.value = shown.windowMs
     isLast.value = shown.isLast
     pump.value = shown.pump
@@ -197,6 +225,7 @@ export function useAvatarFrameClock(
     anchor,
     active,
     startedAtTick,
+    adoptedGeneration,
     windowMs,
     isLast,
     pump,
@@ -224,7 +253,17 @@ export function useAvatarFrameClock(
     // cycle settles to guard the callback goes quiescent until the next
     // adoption resamples `startedAtTick`. The old modulo wrap re-threw
     // the same punch every beat through rest slots and pauses.
-    const step = avatarFrameAtWorklet(elapsedMs, windowMs.value, isLast.value, pump.value)
+    // A resume restarts the transport: the punch's age means nothing on the
+    // new one, so the pose is guard — and this worklet keeps painting it.
+    // Handing the paint back to the card would repaint the stale pose.
+    const step = avatarStepForFrame({
+      adoptedGeneration: adoptedGeneration.value,
+      generation: anchor.value.generation,
+      elapsedMs,
+      windowMs: windowMs.value,
+      isLast: isLast.value,
+      pump: pump.value,
+    })
     if (step !== lastStep.value) {
       lastStep.value = step
       if (stepShared) {
