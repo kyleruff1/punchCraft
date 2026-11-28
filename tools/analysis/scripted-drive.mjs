@@ -217,7 +217,9 @@ function clickSection(events) {
   /** @type {{ roundIndex: number, workMs: number, loopMs: number, fromMs: number, offMs: number, asResumed: boolean }[]} */
   const loops = []
   walkPhases(events, (event, at) => {
-    const asResumed = at.last?.transition === 'resumed'
+    // Started by the resume itself: in its pass. A later start in the same
+    // stretch — a section's swap — was not.
+    const asResumed = at.last?.transition === 'resumed' && event.ts - at.last.ts <= SAME_PASS_MS
     if (event.tag === 'workout.transport' && event.message === 'transport started') {
       starts.push({ phase: at.phase, roundIndex: at.roundIndex, asResumed, aloud: false })
     }
@@ -285,6 +287,9 @@ function pausedSection(events, spans, boundaries) {
     // The pause it was sent in, or else the one it first sounded in.
     const span = (sent !== null ? inside(sent) : null) ?? (onset !== null ? inside(onset) : null)
     if (!span) continue
+    // A bell marks a boundary that has already happened; rung before the
+    // pause, it rings out. Bells are judged where bells are.
+    if (extractField(e.body, 'label') === 'bell' && sent !== null && sent <= span.from + SAME_PASS_MS) continue
     const edge = crossedBy(span)
     if (edge !== null && sent !== null && sent >= edge - 1 && sent <= span.from + SAME_PASS_MS) continue
     if (sent !== null && sent - span.from > SAME_PASS_MS) {
@@ -427,7 +432,18 @@ function closingBellSection(events, appMinusWall) {
   const bells = events.filter((e) => e.tag === 'workout.voice.bell' && e.ts >= exit.ts)
   const spared = bells.find((e) => e.message.includes('spared'))
   const freed = bells.find((e) => e.message.includes('freed'))
+  // The last bell sent before the exit, and what the observer saw of it: a
+  // player sounds some time after it is told to, so "its length has passed
+  // since it was rung" is not "it has rung out".
+  const rung = events.filter((e) => e.tag === 'workout.voice.play' && e.ts <= exit.ts && extractField(e.body, 'asset') === 'bell').at(-1)
+  const playId = rung ? extractField(rung.body, 'playId') : undefined
+  const seen = playId ? events.find((e) => e.tag === 'workout.voice.observed' && extractField(e.body, 'playId') === playId) : undefined
+  const onsetLatencyMs = seen ? numField(seen.body, 'onsetLatencyMs') : undefined
+  const positionAtOnsetMs = seen ? (numField(seen.body, 'positionAtOnsetMs') ?? 0) : 0
+  const lengthMs = seen ? numField(seen.body, 'expectedDurationMs') : undefined
   return {
+    /** How long after it was rung the bell needed to be left alone to ring out, by the observer; null without one. */
+    needsMs: finite(onsetLatencyMs) && finite(lengthMs) ? r1(/** @type {number} */ (onsetLatencyMs) - positionAtOnsetMs + /** @type {number} */ (lengthMs)) : null,
     leftAfterMs: finite(done) ? r1(exitAt - /** @type {number} */ (done)) : null,
     spared: spared
       ? { sinceRungMs: numField(spared.body, 'sinceRungMs') ?? null, ringsForMs: numField(spared.body, 'ringsForMs') ?? null }
@@ -539,7 +555,7 @@ export function scriptedDriveVerdict(report, { absences = 0 } = {}) {
       hard.push(`${which}: the workout ran on for ${secs(absence.countedMs)} of it — time away was counted`)
     }
     const { calls, rings } = absence.firedWhileGone
-    if (calls + rings > 0) hard.push(`${which}: ${calls} call(s) were sent and ${rings} ring(s) fell due with nobody there`)
+    if (calls + rings > 0) hard.push(`${which}: ${calls} call(s) were sent and ${rings} ring(s) fell due before the app said it was back`)
     if (absence.phaseOnReturn === null) {
       hard.push(`${which}: the app did not say what it was doing after its return`)
     } else if (absence.phaseOnReturn !== 'paused') {
@@ -559,6 +575,10 @@ export function scriptedDriveVerdict(report, { absences = 0 } = {}) {
       )
     } else if (freedAfterMs === null) {
       hard.push('the last bell was spared when the screen was left, and never freed')
+    } else if (closingBell.needsMs !== null && freedAfterMs < closingBell.needsMs) {
+      hard.push(
+        `the last bell was freed ${freedAfterMs} ms after it was rung, and it needed ${closingBell.needsMs}: it began to sound late, so its last ${r1(closingBell.needsMs - freedAfterMs)} ms were cut`,
+      )
     } else if (spared.ringsForMs !== null && freedAfterMs < spared.ringsForMs) {
       hard.push(`the last bell was freed ${freedAfterMs} ms after it was rung, before its ${spared.ringsForMs} ms were out`)
     }

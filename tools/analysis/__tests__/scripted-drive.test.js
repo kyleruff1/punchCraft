@@ -195,6 +195,12 @@ describe('the click is a round’s', () => {
     expect(hard).toContain('the click was started 1 time(s) outside a round — first: in the rest after round 1, as a pause was resumed')
   })
 
+  it('does not blame a resume for a later start in the same stretch', () => {
+    // A section swap a minute after the resume starts a new loop.
+    const { report } = judge({ extra: [loop(45_300, { fromMs: 0 })] })
+    expect(report.click.offRings.map((l) => l.asResumed)).toEqual([false])
+  })
+
   it('says so when that click was aloud', () => {
     expect(judge({ extra: restPause(true, true) }).hard[0]).toMatch(/outside a round, aloud — first: in the rest after round 1/)
   })
@@ -266,6 +272,10 @@ describe('nothing starts paused', () => {
     expect(judge({ extra: [observed(24_000, 'click-script', 'call/1-2', 20_380, 20_410, 20_410 + SAME_PASS_MS)] }).hard).toEqual([])
   })
 
+  it('passes a bell rung before a pause that rings on through it', () => {
+    expect(judge({ extra: [observed(24_000, 'clip', 'bell', 20_160, 20_425, 21_340)] }).hard).toEqual([])
+  })
+
   it('passes the bell of a round the pause ended: rung in the pass that paused', () => {
     // A pause in the round's last tick counts the time up to the tap, which
     // ends the round — and then holds the rest.
@@ -279,9 +289,9 @@ describe('nothing starts paused', () => {
     expect(hard).toEqual([])
   })
 
-  it('fails the same bell in a pause that ended no round', () => {
-    const { hard } = judge({ extra: [observed(24_000, 'clip', 'bell', 20_400, 20_660, 21_600)] })
-    expect(hard[0]).toMatch(/1 clip\(s\) began to sound while the workout was paused — first: clip bell/)
+  it('fails a bell sent inside a pause', () => {
+    const { hard } = judge({ extra: [observed(24_000, 'clip', 'bell', 21_000, 21_260, 22_200)] })
+    expect(hard[0]).toMatch(/1 clip\(s\) were sent while the workout was paused — first: clip bell, 600 ms into a pause/)
   })
 
   it('fails a call sent, or a ring falling due, inside a pause', () => {
@@ -368,8 +378,8 @@ describe('away is held', () => {
     expect(hard).toContain('absence 1 (20 s, left in work): back, the workout was in work, not paused')
   })
 
-  it('fails what was sent with nobody there', () => {
-    expect(away({ held: false, fired: true }).hard).toContain('absence 1 (20 s, left in work): 1 call(s) were sent and 0 ring(s) fell due with nobody there')
+  it('fails what was sent before the app said it was back', () => {
+    expect(away({ held: false, fired: true }).hard).toContain('absence 1 (20 s, left in work): 1 call(s) were sent and 0 ring(s) fell due before the app said it was back')
   })
 
   it('fails anything sounding over a paused workout on return', () => {
@@ -404,7 +414,7 @@ describe('the last bell rings out', () => {
 
   it('passes a bell spared when the screen was left, and freed after its ring', () => {
     const { hard, report } = left()
-    expect(report.closingBell).toEqual({ leftAfterMs: 300, spared: { sinceRungMs: 305, ringsForMs: 1_180 }, freedAfterMs: 1_190 })
+    expect(report.closingBell).toEqual({ needsMs: null, leftAfterMs: 300, spared: { sinceRungMs: 305, ringsForMs: 1_180 }, freedAfterMs: 1_190 })
     expect(hard).toEqual([])
   })
 
@@ -424,6 +434,18 @@ describe('the last bell rings out', () => {
     const { hard, soft } = left({ after: LEAVE_INSIDE_BELL_MS + 200, spared: false })
     expect(hard).toEqual([])
     expect(soft).toEqual(['the screen was left 1200 ms after the last bell — too late to be a test of it'])
+  })
+
+  it('fails a bell freed when its length had passed, if it began to sound late', () => {
+    // Rung at 90 s; the observer saw it begin to sound 164 ms later, from its top.
+    const seen = [
+      rec(90_000, 'workout.voice.play', 'clip playing', { asset: 'bell', playId: 'b-1', dispatchMs: APP + 90_000 }),
+      rec(91_300, 'workout.voice.observed', 'coach play observed', { playId: 'b-1', kind: 'clip', label: 'bell', dispatchMs: APP + 90_000, onsetMs: APP + 90_164, endMs: APP + 91_183, expectedDurationMs: 1_180, onsetLatencyMs: 164, positionAtOnsetMs: 0, outcome: 'released' }),
+    ]
+    const report = scriptedDriveReport(sorted(drive({ actions: [], extra: [...leave({ freedAfter: 1_183 }), ...seen] })), { script: 'exit~300' })
+    const { hard } = scriptedDriveVerdict({ ...report, script: { ...report.script, echoed: 'exit~300' } })
+    expect(report.closingBell.needsMs).toBe(1_344)
+    expect(hard).toEqual(['the last bell was freed 1183 ms after it was rung, and it needed 1344: it began to sound late, so its last 161 ms were cut'])
   })
 
   it('has nothing to say on a drive that did not leave', () => {
