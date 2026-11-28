@@ -36,6 +36,7 @@ import { getBuildInfo } from '@diagnostics/buildInfo'
 import { logger, safe } from '@diagnostics/logger'
 import { getSampleWorkout } from '@domain/workout/samples'
 import { parseQaRunParams, type QaRunRequest } from '@state/qaRunParams'
+import { formatQaScript } from '@state/qaScript'
 import { useQaStore } from '@state/useQaStore'
 import { useWorkoutStore } from '@state/useWorkoutStore'
 import { colors } from '@/theme/colors'
@@ -132,10 +133,14 @@ export default function QaRunLauncher(): React.JSX.Element {
     // Downgrade the privileged actions when the flag is off.
     const autostart = request.autostart && qaEnabled
     const sim = qaEnabled ? request.sim : 'none'
-    if (autostart !== request.autostart || sim !== request.sim) {
-      logger.warn('workout.qa.run.blocked', 'QA mode is off; autostart/sim ignored', {
+    // A script pauses, resumes and leaves a workout: as privileged as
+    // pressing Hit It, and gated the same way.
+    const script = qaEnabled ? request.script : undefined
+    if (autostart !== request.autostart || sim !== request.sim || script !== request.script) {
+      logger.warn('workout.qa.run.blocked', 'QA mode is off; autostart/sim/script ignored', {
         requestedAutostart: safe(request.autostart),
         requestedSim: safe(request.sim),
+        requestedScript: safe(request.script ? formatQaScript(request.script) : null),
       })
     }
 
@@ -148,6 +153,7 @@ export default function QaRunLauncher(): React.JSX.Element {
       autostart,
       ...(request.seed !== undefined ? { seed: request.seed } : {}),
       ...(request.nonce !== undefined ? { nonce: request.nonce } : {}),
+      ...(script !== undefined ? { script } : {}),
       requestedAtMs: performance.now(),
       autostartConsumed: false,
     })
@@ -164,6 +170,10 @@ export default function QaRunLauncher(): React.JSX.Element {
       autostart: safe(autostart),
       seed: safe(seed),
       nonce: safe(request.nonce ?? null),
+      // The script as it will be run, or null. A build from before scripts
+      // ignores the parameter and logs no such field — which is how a drive
+      // tells a script that ran from one that was never read.
+      script: safe(script ? formatQaScript(script) : null),
       qaEnabled: safe(qaEnabled),
       dev: safe(__DEV__),
       gitSha: safe(build.gitSha),
@@ -186,7 +196,7 @@ export default function QaRunLauncher(): React.JSX.Element {
     setOutcome({
       kind: 'staged',
       request: { ...request, autostart, sim },
-      blocked: autostart !== request.autostart || sim !== request.sim,
+      blocked: autostart !== request.autostart || sim !== request.sim || script !== request.script,
     })
 
     navigateTimer.current = setTimeout(() => {

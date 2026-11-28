@@ -64,6 +64,7 @@ import { useQaStore } from '@state/useQaStore'
 import { logger, safe } from '@diagnostics/logger'
 import { simBpmForWorkout } from '@simulation/simPace'
 import { useLivePunchSource } from './_useLivePunchSource'
+import { useQaScript } from './_useQaScript'
 import { useWorkoutRunner, type SessionEndOutcome } from './_useWorkoutRunner'
 import { useSharedTransportAnchor } from '@audio/useSharedTransportAnchor'
 import { SHARED_WORK_CLOCK_STOPPED, type SharedWorkClock } from '@domain/timing/SharedWorkClock'
@@ -783,6 +784,20 @@ export default function LiveScreen(): React.JSX.Element {
       sim.stopScript()
     }
   }, [sim, qaRun, live.phase, live.roundIndex, workout])
+
+  // A QA script (`_useQaScript.ts`): pauses, resumes and the way out, each
+  // from a timer. Present only on a scripted drive, and only in QA mode —
+  // the route stages no script otherwise.
+  useQaScript({
+    steps: qaRun?.script,
+    phase: live.phase,
+    roundIndex: live.roundIndex,
+    pause: (reason) => runnerRef.current.pause(reason),
+    resume: () => runnerRef.current.resume(),
+    exit: () => {
+      if (!stopForExit()) router.back()
+    },
+  })
 
   const roundGoal = workout.schedule[Math.max(0, live.roundIndex)]?.targetPunches
 

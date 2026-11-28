@@ -25,6 +25,8 @@ import type { SimScriptId } from '@simulation/scripts'
 import { SETTINGS_KEYS } from '@storage/migrations/006_app_settings'
 import type { SettingsRepository } from '@storage/repositories/SettingsRepository'
 
+import type { QaScriptStep } from './qaScript'
+
 export type QaVocabulary = 'numbers' | 'techniques'
 
 /** The persisted blob. Deliberately tiny — one boolean. */
@@ -56,6 +58,8 @@ export interface StagedQaRun {
   seed?: string
   /** De-dupe key for an intent the driver had to re-send. */
   nonce?: string
+  /** What the drive does to itself after Hit It; absent for a plain drive. */
+  script?: QaScriptStep[]
   /** `performance.now()` at staging — the suite joins on this clock. */
   requestedAtMs: number
   /** Flipped by the live screen the moment it presses Hit It. */

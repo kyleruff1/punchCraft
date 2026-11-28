@@ -36,6 +36,23 @@ describe('parseQaRunParams', () => {
     })
   })
 
+  it('reads a script, and refuses the link for one it cannot read', () => {
+    const r = parseQaRunParams({ workout: 'body-work', script: 'work~1~20030~3000,exit~300' })
+    expect(r.ok && r.request.script).toEqual([
+      { kind: 'work', round: 1, atMs: 20_030, holdMs: 3_000 },
+      { kind: 'exit', afterMs: 300 },
+    ])
+    const bad = parseQaRunParams({ workout: 'body-work', script: 'work~1~20030' })
+    // Refused outright: a drive that ran with half a script would be judged
+    // as if it had run the whole of it.
+    expect(bad).toEqual({
+      ok: false,
+      errors: ["script: 'work~1~20030': expected work~<round>~<at ms>~<hold ms>"],
+    })
+    const none = parseQaRunParams({ workout: 'body-work', script: '' })
+    expect(none.ok && 'script' in none.request).toBe(false)
+  })
+
   it('defaults: numbers vocabulary, no sim, no autostart, flag untouched', () => {
     const r = parseQaRunParams({ workout: 'three-round-fundamentals' })
     expect(r).toEqual({
