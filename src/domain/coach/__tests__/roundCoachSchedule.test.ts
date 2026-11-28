@@ -19,6 +19,7 @@ import type { WorkoutBlock } from '../../workout/WorkoutTokens'
 import {
   CALL_GIVE_UP_AFTER_FIRST_NODE_MS,
   LEAD_IN_GUARD_MS,
+  coachPlanHash,
   planRoundCoachSchedule,
   type CoachClip,
   type PlannedCall,
@@ -275,5 +276,34 @@ describe('a call that would run into a lead-in gives way', () => {
 
   it('guards half a second ahead of the lead-in', () => {
     expect(LEAD_IN_GUARD_MS).toBe(500)
+  })
+})
+
+describe('a plan’s fingerprint', () => {
+  const hashOf = (over: Parameters<typeof plan>[0] = {}): string =>
+    coachPlanHash(plan(over).entries)
+
+  it('is the same for the same plan, and says what it is a hash of', () => {
+    expect(hashOf()).toBe(hashOf())
+    expect(hashOf()).toMatch(/^p1:[0-9a-f]{8}$/)
+  })
+
+  it('moves when a clip is re-recorded — which the timeline’s hash does not see', () => {
+    // A shorter call is sent later, to end the same breath before its ring.
+    // Same rings, same timeline hash; a different plan.
+    expect(hashOf({ findCall: calls([], 900) })).not.toBe(hashOf())
+  })
+
+  it('moves when a call is added or lost, or a lead-in joins', () => {
+    expect(hashOf({ findCall: calls(['1-1-2']) })).not.toBe(hashOf())
+    const withLeadIn = hashOf({ findLeadIn: leadIns({ [`lead-in/${WORKOUT.id}/r1s2`]: 2_000 }) })
+    expect(withLeadIn).not.toBe(hashOf())
+  })
+
+  it('moves with the order, and with the round', () => {
+    const entries = plan().entries
+    expect(coachPlanHash([...entries].reverse())).not.toBe(coachPlanHash(entries))
+    expect(coachPlanHash([])).toMatch(/^p1:[0-9a-f]{8}$/)
+    expect(coachPlanHash([])).not.toBe(coachPlanHash(entries))
   })
 })

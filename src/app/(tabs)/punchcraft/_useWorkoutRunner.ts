@@ -73,7 +73,7 @@ import type { TokenVisualState } from '@components/workout/tokenVisuals'
 import type { CueView } from '@components/workout/CueStage'
 import { logger, safe } from '@diagnostics/logger'
 import { VizForensics, type VizRecord } from '@diagnostics/vizForensics'
-import { planRoundCoachSchedule } from '@domain/coach/roundCoachSchedule'
+import { coachPlanHash, planRoundCoachSchedule } from '@domain/coach/roundCoachSchedule'
 import { CueAnnouncer, deliveryForCadence } from '@domain/coach/CueAnnouncer'
 import { selectPerformanceState } from '@domain/coach/performanceState'
 import { AUDIO_PRIORITY, type VoiceOutputPort } from '@domain/coach/VoiceOutputPort'
@@ -730,6 +730,16 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         vocabulary,
         findCall: (motif) => findCallClip(motif, vocabulary, discipline),
         findLeadIn: (slot) => findClickScript(slot, vocabulary),
+      })
+      // What this round is about to do, on the record before it does it:
+      // how many of each, and a fingerprint of all of it. Logged again if
+      // the plan is rebuilt mid-round (a vocabulary flip).
+      logger.info('workout.round.plan', 'round coach plan', {
+        roundIndex: safe(roundIndex),
+        vocabulary: safe(vocabulary),
+        leadIns: safe(plan.entries.filter((entry) => entry.kind === 'lead-in').length),
+        calls: safe(plan.entries.filter((entry) => entry.kind === 'call').length),
+        planHash: safe(coachPlanHash(plan.entries)),
       })
       leadInScheduleRef.current = {
         roundIndex,
