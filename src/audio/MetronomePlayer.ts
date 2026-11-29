@@ -165,6 +165,9 @@ export class MetronomePlayer {
       // The status listener stays attached to the existing playlist.
       try {
         if (seeking && this.playlist) {
+          // Silent BEFORE it plays: a loop played and then silenced sounds
+          // its top for a moment — a stray click, off the beat.
+          this.playlist.volume = 0
           this.playlist.play()
           takeUp(this.playlist)
         } else {
@@ -191,7 +194,8 @@ export class MetronomePlayer {
         loop: 'single',
         updateInterval: this.timing ? OBSERVED_PLAYLIST_UPDATE_INTERVAL_MS : 500,
       })
-      this.playlist.volume = this.volume
+      // Silent before it plays when it is to be taken up part-way (see above).
+      this.playlist.volume = seeking ? 0 : this.volume
       const dispatchMs = this.timing?.nowMs()
       this.playlist.play()
       if (seeking) takeUp(this.playlist)

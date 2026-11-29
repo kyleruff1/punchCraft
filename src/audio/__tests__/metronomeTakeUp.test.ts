@@ -115,6 +115,14 @@ describe('a loop started part-way into its beat', () => {
     expect(pl.volume).toBeCloseTo(0.6, 5)
   })
 
+  it('is silent from the moment it plays, on a new loop and the same one: no click from its top', () => {
+    const p = new MetronomePlayer()
+    p.start(LOOP_A, 0.6, undefined, 400)
+    expect(mockBuilt[0]!.volumesAtPlay).toEqual([0])
+    p.start(LOOP_A, 0.6, undefined, 700)
+    expect(mockBuilt[0]!.volumesAtPlay).toEqual([0, 0])
+  })
+
   it('reports no position until its seek has landed', async () => {
     mockSeek.hold = true
     const reports: MetronomePositionReport[] = []
