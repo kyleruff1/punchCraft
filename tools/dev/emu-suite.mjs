@@ -70,6 +70,8 @@ import { devicesFromAdb, PACKAGE, sawReady } from './reload-tablet.mjs'
 export const DEFAULT_AVD = 'punchcraft-emu'
 /** 5554 is the first emulator's port, and on this PC that is another project's. */
 export const DEFAULT_PORT = 5556
+/** How long after the base has left adb before the read-only instances start. */
+export const BASE_SETTLE_MS = 10_000
 export const ARCH = 'x86_64'
 export const DATABASE = `/data/data/${PACKAGE}/files/SQLite/punchcraft.db`
 export const BLUETOOTH_PERMISSIONS = [
@@ -679,6 +681,10 @@ async function runSeveral(opts) {
     stopEmulator(base)
   }
   await waitUntilGone(base, 120_000)
+  // adb lets go of the base before its emulator process has. A read-only
+  // instance started on the same port at once never finished booting
+  // (2026-11-28), and left a process that held the AVD for the next run.
+  await sleep(BASE_SETTLE_MS)
 
   say(`starting ${ports.length} read-only instances of ${opts.avd}: ${serials.join(', ')}`)
   for (const port of ports) startEmulator(opts, port, true)
