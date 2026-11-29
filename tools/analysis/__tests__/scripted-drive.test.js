@@ -419,7 +419,15 @@ describe('the last bell rings out', () => {
 
   it('passes a bell spared when the screen was left, and freed after its ring', () => {
     const { hard, report } = left()
-    expect(report.closingBell).toEqual({ needsMs: null, leftAfterMs: 300, spared: { sinceRungMs: 305, ringsForMs: 1_180 }, freedAfterMs: 1_190 })
+    expect(report.closingBell).toEqual({
+      needsMs: null,
+      leftAfterMs: 300,
+      spared: { sinceRungMs: 305, ringsForMs: 1_180 },
+      freedAfterMs: 1_190,
+      // A build from before the playhead was logged.
+      freedAtPositionMs: null,
+      clipLengthMs: null,
+    })
     expect(hard).toEqual([])
   })
 
@@ -451,6 +459,27 @@ describe('the last bell rings out', () => {
     const { hard } = scriptedDriveVerdict({ ...report, script: { ...report.script, echoed: 'exit~300' } })
     expect(report.closingBell.needsMs).toBe(1_344)
     expect(hard).toEqual(['the last bell was freed 1183 ms after it was rung, and it needed 1344: it began to sound late, so its last 161 ms were cut'])
+  })
+
+  it('takes the app’s word for where the bell’s playhead was, over any estimate of its onset', () => {
+    // The observer says it began to sound 258 ms late; the player says it played to its end.
+    const seen = [
+      rec(90_000, 'workout.voice.play', 'clip playing', { asset: 'bell', playId: 'b-1', dispatchMs: APP + 90_000 }),
+      rec(91_300, 'workout.voice.observed', 'coach play observed', { playId: 'b-1', kind: 'clip', label: 'bell', dispatchMs: APP + 90_000, onsetMs: APP + 90_258, endMs: APP + 90_600, expectedDurationMs: 1_180, onsetLatencyMs: 258, positionAtOnsetMs: 0, outcome: 'released' }),
+    ]
+    const judgeWith = (positionMs) => {
+      const extra = [
+        boundary(90_000, 'completed', 0, 60_000),
+        step(90_300, 'exit', 'exit~300', 'completed'),
+        rec(90_305, 'workout.voice.bell', 'a ringing bell was spared at release', { sinceRungMs: 305, ringsForMs: 875 }),
+        rec(91_318, 'workout.voice.bell', 'bell freed after its ring', { sinceRungMs: 1_318, how: 'ended', positionMs, lengthMs: 1_180 }),
+        ...seen,
+      ]
+      const report = scriptedDriveReport(sorted(drive({ actions: [], extra })), { script: 'exit~300' })
+      return scriptedDriveVerdict({ ...report, script: { ...report.script, echoed: 'exit~300' } }).hard
+    }
+    expect(judgeWith(1_189)).toEqual([])
+    expect(judgeWith(900)).toEqual(['the last bell was freed with 280 ms of its 1180 still to play (its playhead at 900 ms)'])
   })
 
   it('has nothing to say on a drive that did not leave', () => {

@@ -49,6 +49,9 @@ export const LEAVE_INSIDE_BELL_MS = 1_000
 /** The observer's times are whole milliseconds. */
 export const OBSERVER_ROUNDING_MS = 1
 
+/** How far short of its end a freed bell's playhead may be and still have rung out: a status update's interval. */
+export const BELL_END_ALLOWANCE_MS = 100
+
 /** A ceremony is not "taken up after it finished" until it has been over this long. */
 export const FINISHED_MARGIN_MS = 500
 
@@ -457,6 +460,12 @@ function closingBellSection(events, appMinusWall) {
       ? { sinceRungMs: numField(spared.body, 'sinceRungMs') ?? null, ringsForMs: numField(spared.body, 'ringsForMs') ?? null }
       : null,
     freedAfterMs: freed ? (numField(freed.body, 'sinceRungMs') ?? null) : null,
+    /**
+     * Where the bell's playhead was when it was freed, and the clip's length,
+     * as the app says (since 1df5fbc2); nulls from a build before.
+     */
+    freedAtPositionMs: freed ? (numField(freed.body, 'positionMs') ?? null) : null,
+    clipLengthMs: freed ? (numField(freed.body, 'lengthMs') ?? null) : null,
   }
 }
 
@@ -583,6 +592,17 @@ export function scriptedDriveVerdict(report, { absences = 0 } = {}) {
       )
     } else if (freedAfterMs === null) {
       hard.push('the last bell was spared when the screen was left, and never freed')
+    } else if (closingBell.freedAtPositionMs !== null && closingBell.clipLengthMs !== null) {
+      // The app's own word: where the playhead was as it let the bell go. It
+      // beats any estimate from when the bell began to sound — on the
+      // emulator the observer's onset arrives late, and read a bell that rang
+      // to its end (1,189 of 1,180 ms) as cut by 120 ms.
+      const leftMs = closingBell.clipLengthMs - closingBell.freedAtPositionMs
+      if (leftMs > BELL_END_ALLOWANCE_MS) {
+        hard.push(
+          `the last bell was freed with ${r1(leftMs)} ms of its ${closingBell.clipLengthMs} still to play (its playhead at ${closingBell.freedAtPositionMs} ms)`,
+        )
+      }
     } else if (closingBell.needsMs !== null && freedAfterMs < closingBell.needsMs) {
       hard.push(
         `the last bell was freed ${freedAfterMs} ms after it was rung, and it needed ${closingBell.needsMs}: it began to sound late, so its last ${r1(closingBell.needsMs - freedAfterMs)} ms were cut`,
