@@ -566,6 +566,17 @@ function runSuite(opts, serial) {
   return spawnSync(process.execPath, args, { cwd: REPO_ROOT, stdio: 'inherit' }).status ?? 1
 }
 
+/**
+ * Push what the base has written onto its disk image: the file system's
+ * caches, then a pause for the package manager to write its own lists,
+ * which it does a moment after an install.
+ */
+function flushToImage(serial) {
+  shell(serial, 'sync')
+  run('adb', ['-s', serial, 'shell', 'sleep', '5'])
+  shell(serial, 'sync')
+}
+
 function stopEmulator(serial) {
   say(`stopping ${serial}`)
   adb(serial, 'emu', 'kill')
@@ -659,6 +670,11 @@ async function runSeveral(opts) {
     ensureInstalled(base)
     grantBluetooth(base)
     await enableQaMode(base)
+    // `emu kill` ends the emulator at once. What was just written — the
+    // package, its permissions, the QA row — has to be on the image before
+    // that, or the read-only instances boot without it: on 2026-11-28 a
+    // fresh install was lost this way, and every link went unresolved.
+    flushToImage(base)
   } finally {
     stopEmulator(base)
   }
@@ -677,6 +693,12 @@ async function runSeveral(opts) {
         expectedAvd: opts.avd,
       })
       if (refusal) throw new Stop(refusal)
+      // Say so plainly, rather than have every drive fail on a link nothing handles.
+      if (shell(serial, `pm path ${PACKAGE}`).stdout.trim() === '') {
+        throw new Stop(
+          `${serial} booted without ${PACKAGE}: the base image does not hold the install`,
+        )
+      }
     }
 
     const queue = [...jobs]
