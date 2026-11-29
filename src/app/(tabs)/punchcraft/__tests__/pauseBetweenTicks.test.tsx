@@ -389,6 +389,22 @@ describe('time away from the app (N-24)', () => {
     h.unmount()
   })
 
+  it('counts the time up to leaving when it hears promptly, and nothing after the last tick when it hears late', async () => {
+    const h = await inRoundOne(1_000)
+    const held = (): number => h.records.at(-1)!.workElapsedMs as number
+    // Prompt: 30 ms after a tick, which were worked, and are counted.
+    h.drift(SINCE_LAST_TICK_MS)
+    becomes('background')
+    expect(held()).toBe(1_000 + SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.resume())
+    h.tick(4)
+    // Late: heard 500 ms after the last tick, the timers long stopped.
+    h.drift(500)
+    becomes('background')
+    expect(held()).toBe(1_000 + SINCE_LAST_TICK_MS + 4 * TICK_INTERVAL_MS)
+    h.unmount()
+  })
+
   it('stays paused on return, and hushes what Android restarted', async () => {
     const h = await mount()
     h.do((runner) => runner.start())

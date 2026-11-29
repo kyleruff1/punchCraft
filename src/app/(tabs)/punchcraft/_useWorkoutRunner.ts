@@ -142,6 +142,12 @@ export const METRONOME_SWAP_LEAD_MS = 400
 export const UNHEARD_ABSENCE_MS = 10_000
 
 /**
+ * The app heard of leaving the front promptly if the last tick was this
+ * recent: the ticks were still coming, so the time since was worked.
+ */
+export const AWAY_HEARD_PROMPTLY_MS = 2 * TICK_INTERVAL_MS
+
+/**
  * Where in its loop the click should start, for a round `workMs` in: the
  * click's beat is on the round's clock from 0, so it is the round's time
  * modulo the loop. Under one tick it is the top — a round opens on its bell
@@ -2425,14 +2431,19 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
       if (state !== 'active') {
         if (!['countdown', 'work', 'rest'].includes(session.snapshot().phase)) return
         pauseReasonRef.current = 'away'
-        applyTransitions(session.hold())
+        // Heard promptly — the ticks were still coming — the time up to now
+        // was worked, and is counted as an athlete's pause counts it. Heard
+        // late, after the timers had stopped, it was not: hold at the last
+        // tick. Holding always dropped up to a tick of real work.
+        const sinceTickMs = lastTickAtRef.current === null ? 0 : clock.now() - lastTickAtRef.current
+        applyTransitions(sinceTickMs <= AWAY_HEARD_PROMPTLY_MS ? session.pause() : session.hold())
         pushStore(true)
         return
       }
       if (session.snapshot().phase === 'paused') voice?.output.hush?.()
     }) as { remove(): void } | undefined
     return () => subscription?.remove()
-  }, [voice, applyTransitions, pushStore])
+  }, [voice, applyTransitions, pushStore, clock])
 
   // -------------------------------------------------------------------------
 
