@@ -165,6 +165,11 @@ export const COACH_LANE_RELEASE_GRACE_MS = 50
  * length yet (a player reads 0 until its clip has loaded). `bell.wav` is
  * 1,180 ms, measured from the file; the three tones are 60 to 300 ms.
  */
+/** How often a spared bell is asked whether it is still sounding, once its length is up (N-31). */
+export const BELL_RELEASE_POLL_MS = 50
+/** The longest a spared bell is kept past its length, if its player never says it has stopped. */
+export const BELL_RELEASE_CAP_MS = 1_000
+
 export const UNMEASURED_BELL_RING_MS = 1_500
 
 /** Clips carried on the bells volume rather than the voice volume (doc §25). */
@@ -1963,12 +1968,31 @@ export class VoiceOutputExpo implements VoiceOutputPort {
         sinceRungMs: safe(Math.round(now - ring.rungAtMs)),
         ringsForMs: safe(Math.round(ringsForMs)),
       })
-      this.schedule(() => {
+      // Its length since it was RUNG is not its ring: a player sounds some
+      // time after it is told to — 46-70 ms on the PC, 154-217 ms on an
+      // emulator — and freeing it on the clock cut that much off its end
+      // (N-31). So once its length is up, it is freed when the player says
+      // it has stopped sounding, and at the latest a second later.
+      const latestAt = now + ringsForMs + BELL_RELEASE_CAP_MS
+      const freeWhenQuiet = (): void => {
+        let sounding = false
+        try {
+          sounding = player.playing === true
+        } catch {
+          // Already gone: nothing is sounding.
+        }
+        if (sounding && this.clock() < latestAt) {
+          this.schedule(freeWhenQuiet, BELL_RELEASE_POLL_MS)
+          return
+        }
         releaseAudioPlayer(player)
         logger.info('workout.voice.bell', 'bell freed after its ring', {
           sinceRungMs: safe(Math.round(this.clock() - ring.rungAtMs)),
+          // `ended`: the player said it had stopped. `latest`: it never said.
+          how: safe(sounding ? 'latest' : 'ended'),
         })
-      }, ringsForMs)
+      }
+      this.schedule(freeWhenQuiet, ringsForMs)
     }
     this.players.clear()
     this.ringing.clear()
