@@ -602,6 +602,17 @@ function startEmulator(opts, port, readOnly) {
   })
   child.unref()
   closeSync(log)
+  return child
+}
+
+/**
+ * End an instance that never came up. It never reached adb, so `emu kill`
+ * cannot reach it: its process tree is ended instead, and only its own.
+ */
+function endHungInstance(child) {
+  if (child?.pid === undefined) return
+  if (process.platform === 'win32') run('taskkill', ['/PID', String(child.pid), '/T', '/F'])
+  else child.kill('SIGKILL')
 }
 
 /** One drive as its own verify-suite process, its output kept beside its result. */
@@ -687,11 +698,25 @@ async function runSeveral(opts) {
   await sleep(BASE_SETTLE_MS)
 
   say(`starting ${ports.length} read-only instances of ${opts.avd}: ${serials.join(', ')}`)
-  for (const port of ports) startEmulator(opts, port, true)
+  const children = new Map(ports.map((port) => [serialFor(port), startEmulator(opts, port, true)]))
   try {
-    for (const serial of serials) {
-      run('adb', ['-s', serial, 'wait-for-device'], { timeout: opts.bootTimeoutMs })
-      await waitForBoot(serial, opts.bootTimeoutMs)
+    for (const [index, serial] of serials.entries()) {
+      // An instance now and then never opens its port at all (2026-11-28,
+      // twice, on 5556). It is ended and started once more before the suite
+      // gives up on it.
+      try {
+        run('adb', ['-s', serial, 'wait-for-device'], { timeout: opts.bootTimeoutMs })
+        await waitForBoot(serial, opts.bootTimeoutMs)
+      } catch (error) {
+        say(
+          `${serial} did not come up (${error instanceof Error ? error.message : String(error)}) — starting it once more`,
+        )
+        endHungInstance(children.get(serial))
+        await sleep(BASE_SETTLE_MS)
+        children.set(serial, startEmulator(opts, ports[index], true))
+        run('adb', ['-s', serial, 'wait-for-device'], { timeout: opts.bootTimeoutMs })
+        await waitForBoot(serial, opts.bootTimeoutMs)
+      }
       const refusal = deviceRefusal({
         serial,
         isEmulator: true,
