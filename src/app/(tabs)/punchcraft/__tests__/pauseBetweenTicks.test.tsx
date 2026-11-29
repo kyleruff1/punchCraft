@@ -17,6 +17,7 @@ import {
   clickLoopOffsetMs,
   useWorkoutRunner,
   TICK_INTERVAL_MS,
+  UNHEARD_ABSENCE_MS,
   type WorkoutRunner,
 } from '../_useWorkoutRunner'
 import { createFakeClock, type FakeClock } from '@testing/fakeClock'
@@ -439,6 +440,51 @@ describe('time away from the app (N-24)', () => {
     h.do((runner) => runner.resume())
     becomes('active')
     expect(h.output.hushes).toBe(0)
+    h.unmount()
+  })
+})
+
+describe('time away the app never heard about: the backstop', () => {
+  it('holds the workout at the last tick, and fires nothing', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    const before = h.boundaries.length
+    const bells = h.output.bells
+    h.drift(UNHEARD_ABSENCE_MS + 1)
+    h.tick(1)
+    expect(h.boundaries.slice(before)).toEqual(['paused@0'])
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'work',
+      reason: 'away',
+    })
+    expect(h.output.bells).toBe(bells)
+    expect(getLive().phase).toBe('paused')
+    h.unmount()
+  })
+
+  it('leaves a stall it has seen before alone', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    // 3.5 s: the longest the tablet's own log shows its loop stalling in front.
+    // In a round this fixture's length that ends the round; it is not held.
+    h.drift(3_500)
+    h.tick(1)
+    expect(getLive().phase).toBe('rest')
+    expect(h.records.some((r) => r.transition === 'paused')).toBe(false)
+    h.unmount()
+  })
+
+  it('does not take a long pause for a gap', async () => {
+    const h = await inRoundOne(1_000)
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.drift(UNHEARD_ABSENCE_MS * 3)
+    h.do((runner) => runner.resume())
+    h.tick(1)
+    expect(getLive().phase).toBe('work')
     h.unmount()
   })
 })

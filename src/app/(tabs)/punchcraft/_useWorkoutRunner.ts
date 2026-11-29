@@ -134,6 +134,14 @@ export const PREVIEW_LEAD_REPS = 2
 export const METRONOME_SWAP_LEAD_MS = 400
 
 /**
+ * A gap between two ticks longer than this is time the app was away
+ * without hearing so: the tablet's longest logged stall in front is 3.5 s
+ * (its forensics, over 185 captures), and a review once reported 9.3 s that
+ * neither record shows. Above both, with margin.
+ */
+export const UNHEARD_ABSENCE_MS = 10_000
+
+/**
  * Where in its loop the click should start, for a round `workMs` in: the
  * click's beat is on the round's clock from 0, so it is the round's time
  * modulo the loop. Under one tick it is the top — a round opens on its bell
@@ -461,6 +469,11 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
   // NO in-workout control to unmute (Kyle 2026-09-04); the only control is the
   // settings toggle, applied at the next work-entered.
   const clickAudibleRef = useRef(clickAudible)
+  /**
+   * When the last tick ran, or the workout was started or resumed — the
+   * moment the backstop measures a gap from (`UNHEARD_ABSENCE_MS`).
+   */
+  const lastTickAtRef = useRef<number | null>(null)
   clickAudibleRef.current = clickAudible
   const clock = useMemo(() => args.clock ?? systemMonotonicClock(), [args.clock])
 
@@ -2128,6 +2141,33 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
     source.start()
 
     const timer = setInterval(() => {
+      // The backstop for time the app never heard about. Leaving the front
+      // holds the workout; if a tick still finds more time gone since the
+      // last than any stall the tablet has logged in front (3.5 s at worst,
+      // over 185 captures), it was away and nothing said so. Hold it at the
+      // last tick and fire nothing — not every boundary at once.
+      const tickAtMs = clock.now()
+      const gapMs = lastTickAtRef.current === null ? 0 : tickAtMs - lastTickAtRef.current
+      lastTickAtRef.current = tickAtMs
+      const phaseNow = session.snapshot().phase
+      if (
+        gapMs > UNHEARD_ABSENCE_MS &&
+        (phaseNow === 'countdown' || phaseNow === 'work' || phaseNow === 'rest')
+      ) {
+        logger.warn(
+          'workout.runner.backstop',
+          'more time gone than any stall: held at the last tick',
+          {
+            gapMs: safe(Math.round(gapMs)),
+            phase: safe(session.snapshot().phase),
+            workElapsedMs: safe(Math.round(session.snapshot().workElapsedMs)),
+          },
+        )
+        pauseReasonRef.current = 'away'
+        applyTransitions(session.hold())
+        pushStore(true)
+        return
+      }
       // Sampled rather than subscribed: `useLivePunchSource` owns the
       // degraded string, and a round only needs to know that a glove was
       // down at some point in it (doc §23).
@@ -2400,6 +2440,7 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
     () => ({
       start: () => {
         startedAtRef.current = clock.now()
+        lastTickAtRef.current = clock.now()
         applyTransitions(sessionRef.current?.start() ?? [])
         pushStore(true)
       },
@@ -2409,6 +2450,8 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         pushStore(true)
       },
       resume: () => {
+        // A pause is not a gap between ticks: the backstop measures from here.
+        lastTickAtRef.current = clock.now()
         applyTransitions(sessionRef.current?.resume() ?? [])
         pushStore(true)
       },
