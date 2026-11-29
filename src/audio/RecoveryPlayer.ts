@@ -82,6 +82,19 @@ export class RecoveryPlayer {
   }
 
   /**
+   * Pause the rest line again if it is meant to be paused. Android restarts a
+   * player that was sounding when the app left the front; this puts it back
+   * (N-24). Nothing else changes: the position, and what resumes it.
+   */
+  hush(): void {
+    if (!this.paused) return
+    try {
+      this.pl.pause()
+    } catch {
+      // Already released.
+    }
+  }
+  /**
    * Suspend playback in place — the athlete paused mid-rest. The native
    * playlist keeps its position; the next `playIfDue` resumes it. A
    * walkthrough that has not started yet has nothing to suspend.

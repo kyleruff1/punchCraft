@@ -10,7 +10,7 @@
  */
 import React, { useImperativeHandle } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { View } from 'react-native'
+import { AppState, View } from 'react-native'
 
 import { HeaderRoundClock } from '../../_layout'
 import {
@@ -103,6 +103,11 @@ class CountingBells implements VoiceOutputPort {
       this.stops += 1
     },
     setVolume(): void {},
+  }
+  /** How often every player was hushed (`VoiceOutputPort.hush`). */
+  hushes = 0
+  hush(): void {
+    this.hushes += 1
   }
   playAsset(id: VoiceAssetId): void {
     if (id === 'bell') this.bells += 1
@@ -341,12 +346,24 @@ describe('the header while paused', () => {
 // BEHAVIOUR so that it is on the record and a fix has something to turn
 // over. None of them says the behaviour is wanted.
 
-describe('found, not fixed: time away from the app counts as round time', () => {
-  it('fires every boundary it slept through at once, and rings every bell', async () => {
-    // Nothing in `src` listens for the app going to the background. The
-    // runner's tick is a JS interval, which a backgrounded app does not get,
-    // and the session clock is monotonic, which does not stop. So the first
-    // tick after coming back sees all the time away as one step.
+describe('time away from the app (N-24)', () => {
+  // The test environment's AppState is one mock for the whole file: the
+  // runner's listener is the last one added since this test began.
+  const appState = jest.spyOn(AppState, 'addEventListener')
+  beforeEach(() => appState.mockClear())
+  const becomes = (state: string): void => {
+    const handlers = appState.mock.calls.map((call) => call[1] as (s: string) => void)
+    if (handlers.length === 0) throw new Error('nothing is listening')
+    act(() => {
+      for (const handler of handlers) handler(state)
+    })
+  }
+
+  it('is not counted: the workout is held at the last tick, and nothing fires', async () => {
+    // The tick is a JS interval, which a backgrounded app does not get, and
+    // the session clock is monotonic. The first tick back used to see all the
+    // time away as one step: ten minutes fired the rest, round 2 and the end
+    // at once, with three bells.
     const h = await mount()
     h.do((runner) => runner.start())
     h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
@@ -354,16 +371,74 @@ describe('found, not fixed: time away from the app counts as round time', () => 
     const before = h.boundaries.length
     const bells = h.output.bells
 
-    // Ten minutes in the background: no ticks.
+    // Heard of a moment late, as Android may tell it.
+    h.drift(SINCE_LAST_TICK_MS)
+    becomes('background')
     h.drift(10 * 60_000)
     h.tick(1)
 
-    // Every boundary, in one tick. Each line carries its own round: the
-    // rest that closed round 1 was once logged as round 2’s, the round the
-    // session ended in (N-28, fixed).
-    expect(h.boundaries.slice(before)).toEqual(['rest-entered@0', 'work-entered@1', 'completed@1'])
-    expect(h.output.bells).toBe(bells + 3)
-    expect(getLive().phase).toBe('completed')
+    expect(h.boundaries.slice(before)).toEqual(['paused@0'])
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'work',
+      reason: 'away',
+    })
+    expect(h.output.bells).toBe(bells)
+    expect(getLive().phase).toBe('paused')
+    h.unmount()
+  })
+
+  it('stays paused on return, and hushes what Android restarted', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    becomes('background')
+    h.drift(20_000)
+    becomes('active')
+    h.tick(10)
+    expect(getLive().phase).toBe('paused')
+    expect(h.output.hushes).toBe(1)
+    // Resume is the way back, and the round goes on where it was held.
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.resume())
+    expect(getLive().phase).toBe('work')
+    h.unmount()
+  })
+
+  it('holds a rest and the countdown too', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    becomes('background')
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'countdown',
+      reason: 'away',
+    })
+    h.do((runner) => runner.resume())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(WORK_MS) + ticksIn(500))
+    expect(getLive().phase).toBe('rest')
+    becomes('background')
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'rest',
+      reason: 'away',
+    })
+    h.unmount()
+  })
+
+  it('leaves a paused workout alone, and does not hush one that is running', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    h.do((runner) => runner.pause())
+    const before = h.boundaries.length
+    becomes('background')
+    expect(h.boundaries.length).toBe(before)
+    // The athlete's pause stays the athlete's.
+    expect(h.records.at(-1)).toMatchObject({ transition: 'paused', reason: 'athlete' })
+    h.do((runner) => runner.resume())
+    becomes('active')
+    expect(h.output.hushes).toBe(0)
     h.unmount()
   })
 })

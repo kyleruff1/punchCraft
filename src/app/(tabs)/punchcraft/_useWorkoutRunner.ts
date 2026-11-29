@@ -24,6 +24,7 @@
  * persist as `cue_results`.
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { AppState } from 'react-native'
 
 import { CueEngine, DEFAULT_LEAD_TIMES } from '@domain/programs/CueEngine'
 import { LiveCueMatcher, type LiveMatcherEvent } from '@domain/programs/LiveCueMatcher'
@@ -2369,6 +2370,29 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
     voice,
     workout,
   ])
+
+  // Leaving the front holds the workout (N-24). The tick is a JS interval,
+  // which a backgrounded app does not get, and the session clock is
+  // monotonic, which does not stop: the first tick back used to see all the
+  // time away as one step and fire every boundary in it. It is held at the
+  // last tick instead, and stays paused: Resume is the way back. On return,
+  // Android restarts whatever was sounding when the app left, so a paused
+  // workout hushes every player again.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      const session = sessionRef.current
+      if (!session) return
+      if (state !== 'active') {
+        if (!['countdown', 'work', 'rest'].includes(session.snapshot().phase)) return
+        pauseReasonRef.current = 'away'
+        applyTransitions(session.hold())
+        pushStore(true)
+        return
+      }
+      if (session.snapshot().phase === 'paused') voice?.output.hush?.()
+    }) as { remove(): void } | undefined
+    return () => subscription?.remove()
+  }, [voice, applyTransitions, pushStore])
 
   // -------------------------------------------------------------------------
 

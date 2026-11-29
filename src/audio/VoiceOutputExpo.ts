@@ -2002,6 +2002,21 @@ export class VoiceOutputExpo implements VoiceOutputPort {
    * Read by the QA return probe (`_useQaReturnProbe.ts`); never by the
    * workout.
    */
+  /** The port's `hush`: every player paused, nothing else touched. */
+  hush(): void {
+    const quiet = (player: AudioPlayer): void => {
+      try {
+        if (player.playing === true) player.pause()
+      } catch {
+        // Already released.
+      }
+    }
+    for (const player of this.players.values()) quiet(player)
+    for (const player of this.oneShotPlayers) quiet(player)
+    for (const player of this.clickScriptPlayers.values()) quiet(player)
+    this.metronomePlayer.hush()
+  }
+
   soundingNow(): { pool: number; oneShots: number; clickScripts: number; metronome: boolean } {
     const playing = (player: AudioPlayer): boolean => {
       try {

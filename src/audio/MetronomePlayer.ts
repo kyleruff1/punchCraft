@@ -286,6 +286,15 @@ export class MetronomePlayer {
     }
   }
 
+  /** Pause the loop if it is sounding, and change nothing else (`VoiceOutputPort.hush`). */
+  hush(): void {
+    try {
+      if (this.playlist?.playing) this.playlist.pause()
+    } catch {
+      // Already gone.
+    }
+  }
+
   /** Remove the status listener if one is attached. Idempotent. */
   private detachStatusListener(): void {
     if (this.unsubscribeStatus) {

@@ -517,6 +517,14 @@ export interface VoiceOutputPort {
    * the metronome playlist (principle #20 of the amended Timing
    * Engine v2 plan).
    */
+  /**
+   * Pause every player this output holds, now, and change nothing else.
+   * Android restarts the players that were sounding when the app left the
+   * front, whatever the workout is doing; a paused workout calls this on
+   * its return (N-24). Optional: outputs with no native players have
+   * nothing to hush.
+   */
+  hush?(): void
   metronome?: {
     /**
      * Load and play the loop wav at `volume`, `fromMs` into it (0: its top).
