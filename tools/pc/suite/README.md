@@ -99,7 +99,7 @@ a PC sits on the upper edge of that by construction.
 **The rings.** From the app's own records of what it scheduled and what it
 painted (`tools/analysis/rings.mjs`, which the emulator suite uses too). A
 drive fails when a bar the app scheduled did not light all its rings. It
-warns when a ring was painted more than 100 ms after its scheduled time,
+warns when a ring was painted more than 50 ms after its scheduled time,
 when a late frame stepped over a ring, when the app's 50 ms loop stalled and
 caught up, and when the ring clock ran more than 20 ms apart from the session
 clock. The 100 ms and the 20 ms are this check's own numbers, not tablet

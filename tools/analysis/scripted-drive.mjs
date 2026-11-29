@@ -24,7 +24,6 @@ import { extractField, numField, recordTag, stitchLogRecords, withCurrentTag } f
 import { median } from './observed-summary.mjs'
 import { parseTokenDue } from './observed-timing.mjs'
 import { pausedBetween, pauseSpans, workAxisSegments } from './pauses.mjs'
-import { RING_LATE_WARN_MS } from './rings.mjs'
 
 /**
  * How far what a pause took out of a round may differ from how long it
@@ -51,10 +50,12 @@ export const LEAVE_INSIDE_BELL_MS = 1_000
 export const FINISHED_MARGIN_MS = 500
 
 /**
- * How far from the round's place a loop may start. A click is held to what a
- * ring is: later than a ring may be painted, it is off the rings.
+ * How far from the round's place a loop may start before it is off the
+ * rings. A ring is warned at 50 ms (`RING_LATE_WARN_MS`); a click taken up
+ * part-way is started by a seek whose cost on a device has not been
+ * measured, so it keeps the ring's old 100 ms until it has been.
  */
-export const CLICK_OFF_RINGS_MS = RING_LATE_WARN_MS
+export const CLICK_OFF_RINGS_MS = 100
 
 const r1 = (/** @type {number} */ v) => Math.round(v * 10) / 10
 const finite = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v)
