@@ -186,6 +186,19 @@ export class IntroPlayer {
     logger.info('workout.intro', 'intro paused in place', {})
   }
 
+  /**
+   * Pause the walkout again if it is meant to be paused. Android restarts a
+   * player that was sounding when the app left the front; this puts it back
+   * (N-24). Nothing else changes: the position, and what resumes it.
+   */
+  hush(): void {
+    if (this.pausedAt === null) return
+    try {
+      this.pl.pause()
+    } catch {
+      // Already released.
+    }
+  }
   private startPump(): void {
     if (this.pump !== null) clearInterval(this.pump)
     this.pump = setInterval(() => {

@@ -354,6 +354,45 @@ describe('RecoveryPlayer', () => {
     expect(records[0]).toMatchObject({ kind: 'recovery', outcome: 'released' })
   })
 
+  it('a line that has finished is not taken up again by a pause and resume', () => {
+    // Paused late in the rest, long after the line ended: there is nothing
+    // to hold, and the resume must not play it again over the countdown.
+    const now = jest.spyOn(performance, 'now').mockReturnValue(1_000)
+    const { observer } = rig()
+    const player = new RecoveryPlayer({ observer })
+    player.prepare(script)
+    player.playIfDue(1_200, 0.7)
+    const playlist = playlists[0]!
+    now.mockReturnValue(1_000 + script.measuredTotalMs + 30_000)
+    player.pause()
+    player.playIfDue(50_000, 0.7)
+    expect(playlist.play).toHaveBeenCalledTimes(1)
+    player.stop()
+    now.mockRestore()
+  })
+
+  it('a line still to finish is held when Android has already paused its player', () => {
+    // Leaving the app, Android pauses the player before the app hears of it.
+    const now = jest.spyOn(performance, 'now').mockReturnValue(1_000)
+    const { observer } = rig()
+    const player = new RecoveryPlayer({ observer })
+    player.prepare(script)
+    player.playIfDue(1_200, 0.7)
+    const playlist = playlists[0]!
+    playlist.playing = false // Android paused it
+    now.mockReturnValue(2_000)
+    player.pause()
+    // Back: Android restarts it; the paused workout hushes it…
+    playlist.playing = true
+    player.hush()
+    expect(playlist.pause).toHaveBeenCalledTimes(2)
+    // …and Resume takes it up again in place.
+    player.playIfDue(5_000, 0.7)
+    expect(playlist.play).toHaveBeenCalledTimes(2)
+    player.stop()
+    now.mockRestore()
+  })
+
   it('a silent birth (volume 0) is recorded as silentByVolume', () => {
     const { observer, records } = rig()
     const player = new RecoveryPlayer({ observer })

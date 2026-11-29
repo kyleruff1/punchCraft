@@ -24,7 +24,6 @@ import { extractField, numField, recordTag, stitchLogRecords, withCurrentTag } f
 import { median } from './observed-summary.mjs'
 import { parseTokenDue } from './observed-timing.mjs'
 import { pausedBetween, pauseSpans, workAxisSegments } from './pauses.mjs'
-import { RING_LATE_WARN_MS } from './rings.mjs'
 
 /**
  * How far what a pause took out of a round may differ from how long it
@@ -47,14 +46,22 @@ export const SAME_PASS_MS = 100
  */
 export const LEAVE_INSIDE_BELL_MS = 1_000
 
+/** The observer's times are whole milliseconds. */
+export const OBSERVER_ROUNDING_MS = 1
+
+/** How far short of its end a freed bell's playhead may be and still have rung out: a status update's interval. */
+export const BELL_END_ALLOWANCE_MS = 100
+
 /** A ceremony is not "taken up after it finished" until it has been over this long. */
 export const FINISHED_MARGIN_MS = 500
 
 /**
- * How far from the round's place a loop may start. A click is held to what a
- * ring is: later than a ring may be painted, it is off the rings.
+ * How far from the round's place a loop may start before it is off the
+ * rings. A ring is warned at 50 ms (`RING_LATE_WARN_MS`); a click taken up
+ * part-way is started by a seek whose cost on a device has not been
+ * measured, so it keeps the ring's old 100 ms until it has been.
  */
-export const CLICK_OFF_RINGS_MS = RING_LATE_WARN_MS
+export const CLICK_OFF_RINGS_MS = 100
 
 const r1 = (/** @type {number} */ v) => Math.round(v * 10) / 10
 const finite = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v)
@@ -263,7 +270,11 @@ function clickSection(events) {
  * @param {ReturnType<typeof boundaryOf>[]} boundaries
  */
 function pausedSection(events, spans, boundaries) {
-  const inside = (/** @type {number} */ at) => spans.find((s) => at > s.from && at < s.to) ?? null
+  // The observer logs whole milliseconds, so what the resume itself starts
+  // can read a fraction before the resume's own record. Inside means before
+  // the last millisecond of the pause.
+  const inside = (/** @type {number} */ at) =>
+    spans.find((s) => at > s.from && at < s.to - OBSERVER_ROUNDING_MS) ?? null
   /**
    * The boundary a pause crossed as it began, if it did. A pause counts the
    * time up to the tap before it holds, and in a round's last tick that ends
@@ -449,6 +460,12 @@ function closingBellSection(events, appMinusWall) {
       ? { sinceRungMs: numField(spared.body, 'sinceRungMs') ?? null, ringsForMs: numField(spared.body, 'ringsForMs') ?? null }
       : null,
     freedAfterMs: freed ? (numField(freed.body, 'sinceRungMs') ?? null) : null,
+    /**
+     * Where the bell's playhead was when it was freed, and the clip's length,
+     * as the app says (since 1df5fbc2); nulls from a build before.
+     */
+    freedAtPositionMs: freed ? (numField(freed.body, 'positionMs') ?? null) : null,
+    clipLengthMs: freed ? (numField(freed.body, 'lengthMs') ?? null) : null,
   }
 }
 
@@ -575,6 +592,17 @@ export function scriptedDriveVerdict(report, { absences = 0 } = {}) {
       )
     } else if (freedAfterMs === null) {
       hard.push('the last bell was spared when the screen was left, and never freed')
+    } else if (closingBell.freedAtPositionMs !== null && closingBell.clipLengthMs !== null) {
+      // The app's own word: where the playhead was as it let the bell go. It
+      // beats any estimate from when the bell began to sound — on the
+      // emulator the observer's onset arrives late, and read a bell that rang
+      // to its end (1,189 of 1,180 ms) as cut by 120 ms.
+      const leftMs = closingBell.clipLengthMs - closingBell.freedAtPositionMs
+      if (leftMs > BELL_END_ALLOWANCE_MS) {
+        hard.push(
+          `the last bell was freed with ${r1(leftMs)} ms of its ${closingBell.clipLengthMs} still to play (its playhead at ${closingBell.freedAtPositionMs} ms)`,
+        )
+      }
     } else if (closingBell.needsMs !== null && freedAfterMs < closingBell.needsMs) {
       hard.push(
         `the last bell was freed ${freedAfterMs} ms after it was rung, and it needed ${closingBell.needsMs}: it began to sound late, so its last ${r1(closingBell.needsMs - freedAfterMs)} ms were cut`,

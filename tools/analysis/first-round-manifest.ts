@@ -36,7 +36,7 @@ import { findCallClip } from '../../src/audio/voiceAssets/callClips'
 import { findClickScript } from '../../src/audio/voiceAssets/clickScriptManifest'
 import { TRANSPORT_TICKS_PER_PULSE } from '../../src/domain/timing/TimingEngine'
 import { expandTimeline } from '../../src/domain/programs/CueTimeline'
-import { planRoundCoachSchedule } from '../../src/domain/coach/roundCoachSchedule'
+import { coachPlanHash, planRoundCoachSchedule } from '../../src/domain/coach/roundCoachSchedule'
 import { disciplineOf } from '../../src/domain/workout/discipline'
 import {
   countdownOpeners,
@@ -165,6 +165,12 @@ interface FirstRoundManifest {
   notes: readonly string[]
 }
 
+export interface ExpectedCall {
+  slot: string
+  dispatchAtMs: number
+  firstNodeMs: number
+}
+
 export interface ManifestRound {
   roundIndex: number
   workDurationMs: number
@@ -172,6 +178,17 @@ export interface ManifestRound {
   coachEvents: readonly ExpectedCoachEvent[]
   /** Bars the runner plans a per-bar call for, in this round. */
   expectedCallBars: number
+  /**
+   * Each of those calls, by name: the slot it is sent under, when it is
+   * sent on the round's clock, and the ring it leads. The runner logs each
+   * dispatch with the same slot and time, so the correlator matches by name.
+   */
+  calls: readonly ExpectedCall[]
+  /**
+   * The hash of the round's whole plan (`coachPlanHash`), as the runner logs
+   * it when the round opens. A capture whose hash differs ran another plan.
+   */
+  planHash: string | null
   /** The rest after this round: its line and its countdown. `null` after the last. */
   rest: ExpectedRest | null
 }
@@ -335,8 +352,10 @@ export function buildFirstRoundManifest(
         })
       : null
   }
-  /** A round's lead-ins as expectations, and the number of calls it plans. */
-  const clickPath = (roundIndex: number): { leadIns: ExpectedCoachEvent[]; calls: number } => {
+  /** A round's lead-ins as expectations, its calls by name, and its plan's hash. */
+  const clickPath = (
+    roundIndex: number,
+  ): { leadIns: ExpectedCoachEvent[]; calls: ExpectedCall[]; planHash: string | null } => {
     const plan = planFor(roundIndex)
     const leadIns: ExpectedCoachEvent[] = []
     for (const entry of plan?.entries ?? []) {
@@ -352,10 +371,14 @@ export function buildFirstRoundManifest(
         source: 'clickScript.schedule',
       })
     }
-    // Per-bar calls are counted, not itemized: some seventy near-identical
-    // expectations a round would bury the report. The count is the plan's —
-    // the calls the runner will send, rep-0 calls included.
-    return { leadIns, calls: plan ? plan.entries.filter((entry) => entry.kind === 'call').length : 0 }
+    // Every call the runner will send, rep-0 calls included, by name. The
+    // report counts them; the correlator matches each one.
+    const calls: ExpectedCall[] = []
+    for (const entry of plan?.entries ?? []) {
+      if (entry.kind !== 'call') continue
+      calls.push({ slot: entry.slot, dispatchAtMs: entry.dispatchAtMs, firstNodeMs: entry.firstNodeMs })
+    }
+    return { leadIns, calls, planHash: plan ? coachPlanHash(plan.entries) : null }
   }
   const rounds: ManifestRound[] = workout.schedule.map((scheduled, roundIndex) => {
     const click = clickPath(roundIndex)
@@ -368,7 +391,9 @@ export function buildFirstRoundManifest(
       workDurationMs: scheduled.workDurationMs,
       restAfterMs: scheduled.restAfterMs,
       coachEvents: events,
-      expectedCallBars: click.calls,
+      expectedCallBars: click.calls.length,
+      calls: click.calls,
+      planHash: click.planHash,
       rest: expectedRest(workout, roundIndex, vocabulary),
     }
   })

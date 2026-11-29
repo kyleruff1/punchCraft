@@ -70,6 +70,8 @@ import { devicesFromAdb, PACKAGE, sawReady } from './reload-tablet.mjs'
 export const DEFAULT_AVD = 'punchcraft-emu'
 /** 5554 is the first emulator's port, and on this PC that is another project's. */
 export const DEFAULT_PORT = 5556
+/** How long after the base has left adb before the read-only instances start. */
+export const BASE_SETTLE_MS = 10_000
 export const ARCH = 'x86_64'
 export const DATABASE = `/data/data/${PACKAGE}/files/SQLite/punchcraft.db`
 export const BLUETOOTH_PERMISSIONS = [
@@ -566,6 +568,17 @@ function runSuite(opts, serial) {
   return spawnSync(process.execPath, args, { cwd: REPO_ROOT, stdio: 'inherit' }).status ?? 1
 }
 
+/**
+ * Push what the base has written onto its disk image: the file system's
+ * caches, then a pause for the package manager to write its own lists,
+ * which it does a moment after an install.
+ */
+function flushToImage(serial) {
+  shell(serial, 'sync')
+  run('adb', ['-s', serial, 'shell', 'sleep', '5'])
+  shell(serial, 'sync')
+}
+
 function stopEmulator(serial) {
   say(`stopping ${serial}`)
   adb(serial, 'emu', 'kill')
@@ -589,6 +602,17 @@ function startEmulator(opts, port, readOnly) {
   })
   child.unref()
   closeSync(log)
+  return child
+}
+
+/**
+ * End an instance that never came up. It never reached adb, so `emu kill`
+ * cannot reach it: its process tree is ended instead, and only its own.
+ */
+function endHungInstance(child) {
+  if (child?.pid === undefined) return
+  if (process.platform === 'win32') run('taskkill', ['/PID', String(child.pid), '/T', '/F'])
+  else child.kill('SIGKILL')
 }
 
 /** One drive as its own verify-suite process, its output kept beside its result. */
@@ -659,17 +683,40 @@ async function runSeveral(opts) {
     ensureInstalled(base)
     grantBluetooth(base)
     await enableQaMode(base)
+    // `emu kill` ends the emulator at once. What was just written — the
+    // package, its permissions, the QA row — has to be on the image before
+    // that, or the read-only instances boot without it: on 2026-11-28 a
+    // fresh install was lost this way, and every link went unresolved.
+    flushToImage(base)
   } finally {
     stopEmulator(base)
   }
   await waitUntilGone(base, 120_000)
+  // adb lets go of the base before its emulator process has. A read-only
+  // instance started on the same port at once never finished booting
+  // (2026-11-28), and left a process that held the AVD for the next run.
+  await sleep(BASE_SETTLE_MS)
 
   say(`starting ${ports.length} read-only instances of ${opts.avd}: ${serials.join(', ')}`)
-  for (const port of ports) startEmulator(opts, port, true)
+  const children = new Map(ports.map((port) => [serialFor(port), startEmulator(opts, port, true)]))
   try {
-    for (const serial of serials) {
-      run('adb', ['-s', serial, 'wait-for-device'], { timeout: opts.bootTimeoutMs })
-      await waitForBoot(serial, opts.bootTimeoutMs)
+    for (const [index, serial] of serials.entries()) {
+      // An instance now and then never opens its port at all (2026-11-28,
+      // twice, on 5556). It is ended and started once more before the suite
+      // gives up on it.
+      try {
+        run('adb', ['-s', serial, 'wait-for-device'], { timeout: opts.bootTimeoutMs })
+        await waitForBoot(serial, opts.bootTimeoutMs)
+      } catch (error) {
+        say(
+          `${serial} did not come up (${error instanceof Error ? error.message : String(error)}) — starting it once more`,
+        )
+        endHungInstance(children.get(serial))
+        await sleep(BASE_SETTLE_MS)
+        children.set(serial, startEmulator(opts, ports[index], true))
+        run('adb', ['-s', serial, 'wait-for-device'], { timeout: opts.bootTimeoutMs })
+        await waitForBoot(serial, opts.bootTimeoutMs)
+      }
       const refusal = deviceRefusal({
         serial,
         isEmulator: true,
@@ -677,6 +724,12 @@ async function runSeveral(opts) {
         expectedAvd: opts.avd,
       })
       if (refusal) throw new Stop(refusal)
+      // Say so plainly, rather than have every drive fail on a link nothing handles.
+      if (shell(serial, `pm path ${PACKAGE}`).stdout.trim() === '') {
+        throw new Stop(
+          `${serial} booted without ${PACKAGE}: the base image does not hold the install`,
+        )
+      }
     }
 
     const queue = [...jobs]

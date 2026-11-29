@@ -24,7 +24,7 @@
  * (spec §13.5, D1).
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { BackHandler, Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { BackHandler, Image, Pressable, StyleSheet, Text, View, AppState } from 'react-native'
 import { Stack, useFocusEffect, useIsFocused, useNavigation, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as ScreenOrientation from 'expo-screen-orientation'
@@ -68,7 +68,11 @@ import { useQaReturnProbe } from './_useQaReturnProbe'
 import { useQaScript } from './_useQaScript'
 import { useWorkoutRunner, type SessionEndOutcome } from './_useWorkoutRunner'
 import { useSharedTransportAnchor } from '@audio/useSharedTransportAnchor'
-import { SHARED_WORK_CLOCK_STOPPED, type SharedWorkClock } from '@domain/timing/SharedWorkClock'
+import {
+  SHARED_WORK_CLOCK_STOPPED,
+  type SharedWorkClock,
+  sharedWorkElapsedMs,
+} from '@domain/timing/SharedWorkClock'
 import { VoiceOutputExpo } from '@audio/VoiceOutputExpo'
 import { isWorkoutActive, shouldHoldAudio } from './_audioHold'
 import { fillOptionsForRecipe } from '@audio/fillOptionsForRecipe'
@@ -600,6 +604,21 @@ export default function LiveScreen(): React.JSX.Element {
   ])
   React.useEffect(() => () => recoveryRef.current?.stop(), [])
 
+  // Back in front with the workout paused: the walkout, the countdown and the
+  // rest line are meant to be silent, and Android has just restarted whichever
+  // was sounding when the app left (N-24). The runner hushes its own players.
+  const phaseRef = useRef(live.phase)
+  phaseRef.current = live.phase
+  React.useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || phaseRef.current !== 'paused') return
+      introRef.current?.hush()
+      warnRef.current?.hush()
+      recoveryRef.current?.hush()
+    }) as { remove(): void } | undefined
+    return () => subscription?.remove()
+  }, [])
+
   /**
    * Free every native audio handle once the screen is neither focused nor
    * running a workout (GH #356). Declared AFTER the ceremony refs so it can
@@ -814,6 +833,7 @@ export default function LiveScreen(): React.JSX.Element {
     exit: () => {
       if (!stopForExit()) router.back()
     },
+    workElapsedMs: () => sharedWorkElapsedMs(workClock.value, performance.now()),
   })
 
   const roundGoal = workout.schedule[Math.max(0, live.roundIndex)]?.targetPunches

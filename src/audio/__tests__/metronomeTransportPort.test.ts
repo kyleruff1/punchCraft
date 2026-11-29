@@ -265,6 +265,30 @@ describe('metronome position observer → transport.correct (W0-c-ii)', () => {
     expect(tickAfter - tickBefore).toBeLessThanOrEqual(20)
   })
 
+  it('reads a loop started part-way in from where it began, not from its top (N-29)', async () => {
+    // The click taken up 400 ms into its loop, as a resume does. The
+    // transport starts at tick 0 with the playhead already 0.4 s in.
+    const run = async (fromMs: number, positions: [number, number]) => {
+      const { output, setClock } = buildOutputWithControlledClock()
+      setClock(1_000)
+      output.metronome.start(FAKE_LOOP, 0.6, 60, fromMs)
+      for (let i = 0; i < 4; i += 1) await Promise.resolve() // the seek lands
+      const listener = playlistListeners.at(-1)!
+      setClock(1_050)
+      listener.fire({ currentTime: positions[0], duration: 1.0 })
+      setClock(1_100)
+      const before = output.metronome.transport!.currentTick()
+      listener.fire({ currentTime: positions[1], duration: 1.0 })
+      return output.metronome.transport!.currentTick() - before
+    }
+    // 100 ms after the start the playhead is at 0.5 s: exactly where it
+    // should be. No correction.
+    expect(await run(400, [0.45, 0.5])).toBe(0)
+    // The same report from a loop the transport thinks began at its top
+    // reads 0.4 s ahead, and drags the transport forward.
+    expect(await run(0, [0.45, 0.5])).toBeGreaterThan(0)
+  })
+
   it('stopping the metronome detaches the listener', () => {
     const { output, setClock } = buildOutputWithControlledClock()
     setClock(1_000)

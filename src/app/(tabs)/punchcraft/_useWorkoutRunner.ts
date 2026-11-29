@@ -24,6 +24,7 @@
  * persist as `cue_results`.
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { AppState } from 'react-native'
 
 import { CueEngine, DEFAULT_LEAD_TIMES } from '@domain/programs/CueEngine'
 import { LiveCueMatcher, type LiveMatcherEvent } from '@domain/programs/LiveCueMatcher'
@@ -131,6 +132,32 @@ export const PREVIEW_LEAD_REPS = 2
  * gap's downbeat.
  */
 export const METRONOME_SWAP_LEAD_MS = 400
+
+/**
+ * A gap between two ticks longer than this is time the app was away
+ * without hearing so: the tablet's longest logged stall in front is 3.5 s
+ * (its forensics, over 185 captures), and a review once reported 9.3 s that
+ * neither record shows. Above both, with margin.
+ */
+export const UNHEARD_ABSENCE_MS = 10_000
+
+/**
+ * The app heard of leaving the front promptly if the last tick was this
+ * recent: the ticks were still coming, so the time since was worked.
+ */
+export const AWAY_HEARD_PROMPTLY_MS = 2 * TICK_INTERVAL_MS
+
+/**
+ * Where in its loop the click should start, for a round `workMs` in: the
+ * click's beat is on the round's clock from 0, so it is the round's time
+ * modulo the loop. Under one tick it is the top — a round opens on its bell
+ * a part-tick late, and starts the click from its top as it always has.
+ */
+export function clickLoopOffsetMs(workMs: number, loopMs: number): number {
+  if (!(loopMs > 0) || !Number.isFinite(workMs) || workMs <= 0) return 0
+  const into = workMs % loopMs
+  return into < TICK_INTERVAL_MS ? 0 : into
+}
 
 /**
  * The metronome subdivision whose audible click lands on a section's node
@@ -448,6 +475,11 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
   // NO in-workout control to unmute (Kyle 2026-09-04); the only control is the
   // settings toggle, applied at the next work-entered.
   const clickAudibleRef = useRef(clickAudible)
+  /**
+   * When the last tick ran, or the workout was started or resumed — the
+   * moment the backstop measures a gap from (`UNHEARD_ABSENCE_MS`).
+   */
+  const lastTickAtRef = useRef<number | null>(null)
   clickAudibleRef.current = clickAudible
   const clock = useMemo(() => args.clock ?? systemMonotonicClock(), [args.clock])
 
@@ -1537,7 +1569,15 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         // still starts, so the avatar flip and everything else are unchanged
         // whether the click sounds or not.
         const clickVolume = clickAudibleRef.current ? workout.recipe.metronome.volume : 0
-        port.start(loop, clickVolume, bpmForRecipe(workout.recipe))
+        // Where the round is in the loop's beat: a resume lands anywhere in
+        // it, and a loop started from its top there is off the rings for as
+        // long as it plays (N-29).
+        port.start(
+          loop,
+          clickVolume,
+          bpmForRecipe(workout.recipe),
+          clickLoopOffsetMs(atMs, loop.durationMs),
+        )
       }
       const stopMetronome = (): void => {
         // Gate stop on the same flag as start — a legacy recipe never
@@ -1686,10 +1726,10 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
             break
           case 'resumed':
             engine.onSessionPhase({ type: 'resumed', nowMs: clock.now() })
-            // Re-anchor: a paused loop that resumes from its previous
-            // position would land off the downbeat by the pause duration.
-            // Starting fresh keeps the click on the grid.
-            startMetronome()
+            // The click belongs to work. A pause held a rest or the countdown
+            // too, and resuming one of those must not start it (N-25): it
+            // would play through the rest until the next bell.
+            if (sessionRef.current?.snapshot().phase === 'work') startMetronome()
             break
           case 'completed':
             engine.onSessionPhase({ type: 'finishing', nowMs: clock.now() })
@@ -2107,6 +2147,33 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
     source.start()
 
     const timer = setInterval(() => {
+      // The backstop for time the app never heard about. Leaving the front
+      // holds the workout; if a tick still finds more time gone since the
+      // last than any stall the tablet has logged in front (3.5 s at worst,
+      // over 185 captures), it was away and nothing said so. Hold it at the
+      // last tick and fire nothing — not every boundary at once.
+      const tickAtMs = clock.now()
+      const gapMs = lastTickAtRef.current === null ? 0 : tickAtMs - lastTickAtRef.current
+      lastTickAtRef.current = tickAtMs
+      const phaseNow = session.snapshot().phase
+      if (
+        gapMs > UNHEARD_ABSENCE_MS &&
+        (phaseNow === 'countdown' || phaseNow === 'work' || phaseNow === 'rest')
+      ) {
+        logger.warn(
+          'workout.runner.backstop',
+          'more time gone than any stall: held at the last tick',
+          {
+            gapMs: safe(Math.round(gapMs)),
+            phase: safe(session.snapshot().phase),
+            workElapsedMs: safe(Math.round(session.snapshot().workElapsedMs)),
+          },
+        )
+        pauseReasonRef.current = 'away'
+        applyTransitions(session.hold())
+        pushStore(true)
+        return
+      }
       // Sampled rather than subscribed: `useLivePunchSource` owns the
       // degraded string, and a round only needs to know that a glove was
       // down at some point in it (doc §23).
@@ -2276,9 +2343,13 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
             swap.state = 'played'
             // Mute-only when the dev click is off: swap the loop silently so
             // the grid machinery stays consistent but nothing is heard.
+            // Taken up where the round is in its beat: the swap is sent ahead
+            // of the section's first ring, never on a beat (N-30).
             metroPort.start(
               swap.loop,
               clickAudibleRef.current ? workout.recipe.metronome.volume : 0,
+              undefined,
+              clickLoopOffsetMs(snapshot.workElapsedMs, swap.loop.durationMs),
             )
             logger.info('workout.metronome.swap', 'section subdivision swap', {
               dispatchAtMs: safe(swap.dispatchAtMs),
@@ -2346,12 +2417,41 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
     workout,
   ])
 
+  // Leaving the front holds the workout (N-24). The tick is a JS interval,
+  // which a backgrounded app does not get, and the session clock is
+  // monotonic, which does not stop: the first tick back used to see all the
+  // time away as one step and fire every boundary in it. It is held at the
+  // last tick instead, and stays paused: Resume is the way back. On return,
+  // Android restarts whatever was sounding when the app left, so a paused
+  // workout hushes every player again.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      const session = sessionRef.current
+      if (!session) return
+      if (state !== 'active') {
+        if (!['countdown', 'work', 'rest'].includes(session.snapshot().phase)) return
+        pauseReasonRef.current = 'away'
+        // Heard promptly — the ticks were still coming — the time up to now
+        // was worked, and is counted as an athlete's pause counts it. Heard
+        // late, after the timers had stopped, it was not: hold at the last
+        // tick. Holding always dropped up to a tick of real work.
+        const sinceTickMs = lastTickAtRef.current === null ? 0 : clock.now() - lastTickAtRef.current
+        applyTransitions(sinceTickMs <= AWAY_HEARD_PROMPTLY_MS ? session.pause() : session.hold())
+        pushStore(true)
+        return
+      }
+      if (session.snapshot().phase === 'paused') voice?.output.hush?.()
+    }) as { remove(): void } | undefined
+    return () => subscription?.remove()
+  }, [voice, applyTransitions, pushStore, clock])
+
   // -------------------------------------------------------------------------
 
   return useMemo<WorkoutRunner>(
     () => ({
       start: () => {
         startedAtRef.current = clock.now()
+        lastTickAtRef.current = clock.now()
         applyTransitions(sessionRef.current?.start() ?? [])
         pushStore(true)
       },
@@ -2361,6 +2461,8 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         pushStore(true)
       },
       resume: () => {
+        // A pause is not a gap between ticks: the backstop measures from here.
+        lastTickAtRef.current = clock.now()
         applyTransitions(sessionRef.current?.resume() ?? [])
         pushStore(true)
       },

@@ -284,6 +284,53 @@ describe('a pause between two ticks', () => {
     expect(h.session.resume()).toEqual([])
   })
 })
+describe('a hold: the app left the front (N-24)', () => {
+  it('counts nothing after the last tick', () => {
+    const h = harness()
+    h.session.start()
+    h.run(3_000)
+    // The app hears of it a while after its timers stopped.
+    h.clock.advance(800)
+    h.session.hold()
+    expect(h.session.snapshot()).toMatchObject({ phase: 'paused', workElapsedMs: 3_000 })
+  })
+
+  it('crosses no boundary, however long it was since the last tick', () => {
+    const h = harness()
+    h.session.start()
+    h.run(3_000)
+    const before = h.seen.length
+    h.clock.advance(10 * 60_000)
+    expect(types(h.session.hold())).toEqual(['paused'])
+    expect(h.session.snapshot()).toMatchObject({
+      phase: 'paused',
+      roundIndex: 0,
+      workElapsedMs: 3_000,
+    })
+    expect(h.seen.length).toBe(before)
+  })
+
+  it('resumes into what it held, with the time away dropped', () => {
+    const h = harness()
+    h.session.start()
+    h.run(3_000)
+    h.clock.advance(800)
+    h.session.hold()
+    h.clock.advance(60_000)
+    h.session.resume()
+    h.run(1_000)
+    expect(h.session.snapshot()).toMatchObject({ phase: 'work', workElapsedMs: 4_000 })
+  })
+
+  it('does nothing to a workout that is not running', () => {
+    const h = harness()
+    expect(h.session.hold()).toEqual([])
+    h.session.start()
+    h.session.pause()
+    expect(h.session.hold()).toEqual([])
+  })
+})
+
 describe('the time left, while paused', () => {
   it('is the time left in the round that is being held', () => {
     const h = harness()

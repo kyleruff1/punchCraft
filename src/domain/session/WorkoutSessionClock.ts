@@ -172,6 +172,22 @@ export class WorkoutSessionClock {
     return [...crossed, { type: 'paused' }]
   }
 
+  /**
+   * Hold the workout where the last tick left it, counting nothing since.
+   *
+   * For the app leaving the front (N-24). An athlete's pause counts the
+   * time up to the tap — the tap is now. Leaving is not: the app may hear
+   * of it after its timers have already stopped, and whatever passed since
+   * the last tick was not worked. So the time since that tick is dropped
+   * and no boundary is crossed.
+   */
+  hold(): SessionTransition[] {
+    if (!this.isRunning()) return []
+    this.phaseBeforePause = this.phase
+    this.phase = 'paused'
+    return [{ type: 'paused' }]
+  }
+
   resume(): SessionTransition[] {
     if (this.phase !== 'paused') return []
     this.phase = this.phaseBeforePause

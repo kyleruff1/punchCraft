@@ -10,10 +10,16 @@
  */
 import React, { useImperativeHandle } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { View } from 'react-native'
+import { AppState, View } from 'react-native'
 
 import { HeaderRoundClock } from '../../_layout'
-import { useWorkoutRunner, TICK_INTERVAL_MS, type WorkoutRunner } from '../_useWorkoutRunner'
+import {
+  clickLoopOffsetMs,
+  useWorkoutRunner,
+  TICK_INTERVAL_MS,
+  UNHEARD_ABSENCE_MS,
+  type WorkoutRunner,
+} from '../_useWorkoutRunner'
 import { createFakeClock, type FakeClock } from '@testing/fakeClock'
 import { defaultRecipe } from '@domain/workout/WorkoutRecipe'
 import { defaultVoiceCoachPolicy } from '@domain/coach/VoiceCoachPolicy'
@@ -88,13 +94,21 @@ class CountingBells implements VoiceOutputPort {
   readonly metronome = {
     starts: 0,
     stops: 0,
-    start(): void {
+    /** Each start: its loop's length, and where in the loop it began (undefined: its top). */
+    started: [] as { loopMs: number; fromMs: number | undefined }[],
+    start(loop: { durationMs: number }, _volume: number, _baseBpm?: number, fromMs?: number): void {
       this.starts += 1
+      this.started.push({ loopMs: loop.durationMs, fromMs })
     },
     stop(): void {
       this.stops += 1
     },
     setVolume(): void {},
+  }
+  /** How often every player was hushed (`VoiceOutputPort.hush`). */
+  hushes = 0
+  hush(): void {
+    this.hushes += 1
   }
   playAsset(id: VoiceAssetId): void {
     if (id === 'bell') this.bells += 1
@@ -333,12 +347,24 @@ describe('the header while paused', () => {
 // BEHAVIOUR so that it is on the record and a fix has something to turn
 // over. None of them says the behaviour is wanted.
 
-describe('found, not fixed: time away from the app counts as round time', () => {
-  it('fires every boundary it slept through at once, and rings every bell', async () => {
-    // Nothing in `src` listens for the app going to the background. The
-    // runner's tick is a JS interval, which a backgrounded app does not get,
-    // and the session clock is monotonic, which does not stop. So the first
-    // tick after coming back sees all the time away as one step.
+describe('time away from the app (N-24)', () => {
+  // The test environment's AppState is one mock for the whole file: the
+  // runner's listener is the last one added since this test began.
+  const appState = jest.spyOn(AppState, 'addEventListener')
+  beforeEach(() => appState.mockClear())
+  const becomes = (state: string): void => {
+    const handlers = appState.mock.calls.map((call) => call[1] as (s: string) => void)
+    if (handlers.length === 0) throw new Error('nothing is listening')
+    act(() => {
+      for (const handler of handlers) handler(state)
+    })
+  }
+
+  it('is not counted: the workout is held at the last tick, and nothing fires', async () => {
+    // The tick is a JS interval, which a backgrounded app does not get, and
+    // the session clock is monotonic. The first tick back used to see all the
+    // time away as one step: ten minutes fired the rest, round 2 and the end
+    // at once, with three bells.
     const h = await mount()
     h.do((runner) => runner.start())
     h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
@@ -346,34 +372,199 @@ describe('found, not fixed: time away from the app counts as round time', () => 
     const before = h.boundaries.length
     const bells = h.output.bells
 
-    // Ten minutes in the background: no ticks.
+    // Heard of a moment late, as Android may tell it.
+    h.drift(SINCE_LAST_TICK_MS)
+    becomes('background')
     h.drift(10 * 60_000)
     h.tick(1)
 
-    // Every boundary, in one tick. Each line carries its own round: the
-    // rest that closed round 1 was once logged as round 2’s, the round the
-    // session ended in (N-28, fixed).
-    expect(h.boundaries.slice(before)).toEqual(['rest-entered@0', 'work-entered@1', 'completed@1'])
-    expect(h.output.bells).toBe(bells + 3)
-    expect(getLive().phase).toBe('completed')
+    expect(h.boundaries.slice(before)).toEqual(['paused@0'])
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'work',
+      reason: 'away',
+    })
+    expect(h.output.bells).toBe(bells)
+    expect(getLive().phase).toBe('paused')
+    h.unmount()
+  })
+
+  it('counts the time up to leaving when it hears promptly, and nothing after the last tick when it hears late', async () => {
+    const h = await inRoundOne(1_000)
+    const held = (): number => h.records.at(-1)!.workElapsedMs as number
+    // Prompt: 30 ms after a tick, which were worked, and are counted.
+    h.drift(SINCE_LAST_TICK_MS)
+    becomes('background')
+    expect(held()).toBe(1_000 + SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.resume())
+    h.tick(4)
+    // Late: heard 500 ms after the last tick, the timers long stopped.
+    h.drift(500)
+    becomes('background')
+    expect(held()).toBe(1_000 + SINCE_LAST_TICK_MS + 4 * TICK_INTERVAL_MS)
+    h.unmount()
+  })
+
+  it('stays paused on return, and hushes what Android restarted', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    becomes('background')
+    h.drift(20_000)
+    becomes('active')
+    h.tick(10)
+    expect(getLive().phase).toBe('paused')
+    expect(h.output.hushes).toBe(1)
+    // Resume is the way back, and the round goes on where it was held.
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.resume())
+    expect(getLive().phase).toBe('work')
+    h.unmount()
+  })
+
+  it('holds a rest and the countdown too', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    becomes('background')
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'countdown',
+      reason: 'away',
+    })
+    h.do((runner) => runner.resume())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(WORK_MS) + ticksIn(500))
+    expect(getLive().phase).toBe('rest')
+    becomes('background')
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'rest',
+      reason: 'away',
+    })
+    h.unmount()
+  })
+
+  it('leaves a paused workout alone, and does not hush one that is running', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    h.do((runner) => runner.pause())
+    const before = h.boundaries.length
+    becomes('background')
+    expect(h.boundaries.length).toBe(before)
+    // The athlete's pause stays the athlete's.
+    expect(h.records.at(-1)).toMatchObject({ transition: 'paused', reason: 'athlete' })
+    h.do((runner) => runner.resume())
+    becomes('active')
+    expect(h.output.hushes).toBe(0)
     h.unmount()
   })
 })
 
-describe('found, not fixed: resuming in a rest starts the click', () => {
-  it('starts the metronome on `resumed` whatever phase was held', async () => {
-    // The click is meant to play during work only, and every rest tears it
-    // down. `resumed` restarts it without asking which phase is resuming, so
-    // a pause and resume inside a rest starts it — until the next round's
-    // bell restarts it again.
+describe('time away the app never heard about: the backstop', () => {
+  it('holds the workout at the last tick, and fires nothing', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    const before = h.boundaries.length
+    const bells = h.output.bells
+    h.drift(UNHEARD_ABSENCE_MS + 1)
+    h.tick(1)
+    expect(h.boundaries.slice(before)).toEqual(['paused@0'])
+    expect(h.records.at(-1)).toMatchObject({
+      transition: 'paused',
+      heldPhase: 'work',
+      reason: 'away',
+    })
+    expect(h.output.bells).toBe(bells)
+    expect(getLive().phase).toBe('paused')
+    h.unmount()
+  })
+
+  it('leaves a stall it has seen before alone', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(500))
+    // 3.5 s: the longest the tablet's own log shows its loop stalling in front.
+    // In a round this fixture's length that ends the round; it is not held.
+    h.drift(3_500)
+    h.tick(1)
+    expect(getLive().phase).toBe('rest')
+    expect(h.records.some((r) => r.transition === 'paused')).toBe(false)
+    h.unmount()
+  })
+
+  it('does not take a long pause for a gap', async () => {
+    const h = await inRoundOne(1_000)
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.drift(UNHEARD_ABSENCE_MS * 3)
+    h.do((runner) => runner.resume())
+    h.tick(1)
+    expect(getLive().phase).toBe('work')
+    h.unmount()
+  })
+})
+
+describe('the click on a resume (N-25)', () => {
+  it('is not started by resuming a rest', async () => {
+    // The click plays in work only, and every rest tears it down. A pause
+    // and resume inside a rest started it again, and it played through the
+    // rest until the next bell. Paused between two ticks, as a tap is.
     const h = await mount()
     h.do((runner) => runner.start())
     h.tick(ticksIn(COUNTDOWN_MS) + ticksIn(WORK_MS) + ticksIn(500))
     expect(getLive().phase).toBe('rest')
     const starts = h.output.metronome.starts
+    h.drift(SINCE_LAST_TICK_MS)
     h.do((runner) => runner.pause())
+    h.drift(2_000)
     h.do((runner) => runner.resume())
     expect(getLive().phase).toBe('rest')
+    expect(h.output.metronome.starts).toBe(starts)
+    // And the next round's bell still starts it.
+    h.tick(ticksIn(REST_MS))
+    expect(getLive().phase).toBe('work')
+    expect(h.output.metronome.starts).toBe(starts + 1)
+    h.unmount()
+  })
+
+  it('is not started by resuming the countdown', async () => {
+    const h = await mount()
+    h.do((runner) => runner.start())
+    h.tick(ticksIn(COUNTDOWN_MS / 2))
+    expect(getLive().phase).toBe('countdown')
+    const starts = h.output.metronome.starts
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.do((runner) => runner.resume())
+    expect(h.output.metronome.starts).toBe(starts)
+    h.unmount()
+  })
+
+  it('is started again by resuming work where the round is in its loop (N-29)', async () => {
+    // Paused about 1.3 s into the round, between two ticks.
+    const h = await inRoundOne(1_280)
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.drift(2_000)
+    h.do((runner) => runner.resume())
+    const { loopMs, fromMs } = h.output.metronome.started.at(-1)!
+    // Where the round's own clock was held, from the pause's record.
+    const held = h.records.filter((r) => r.transition === 'paused').at(-1)!.workElapsedMs as number
+    expect(fromMs).toBe(clickLoopOffsetMs(held, loopMs))
+    expect(fromMs).toBeGreaterThan(0)
+    // The round's first start is from its top, as it always was.
+    expect(h.output.metronome.started[0]!.fromMs).toBe(0)
+    h.unmount()
+  })
+
+  it('is started again by resuming work', async () => {
+    const h = await inRoundOne(1_000)
+    const starts = h.output.metronome.starts
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.do((runner) => runner.resume())
+    expect(getLive().phase).toBe('work')
     expect(h.output.metronome.starts).toBe(starts + 1)
     h.unmount()
   })
@@ -428,5 +619,26 @@ describe('the boundary record of a pause', () => {
       'workElapsedMs',
     ])
     h.unmount()
+  })
+})
+
+describe('clickLoopOffsetMs', () => {
+  it('is where the round is in the loop', () => {
+    expect(clickLoopOffsetMs(58_378, 1_000)).toBe(378)
+    expect(clickLoopOffsetMs(127_600, 1_000)).toBe(600)
+    expect(clickLoopOffsetMs(119_700, 600)).toBe(300)
+  })
+
+  it('is the top within a tick of the loop starting: a round opening on its bell', () => {
+    expect(clickLoopOffsetMs(0, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(TICK_INTERVAL_MS - 1, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(1_000 + 20, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(TICK_INTERVAL_MS, 1_000)).toBe(TICK_INTERVAL_MS)
+  })
+
+  it('is the top for a loop it cannot place', () => {
+    expect(clickLoopOffsetMs(5_000, 0)).toBe(0)
+    expect(clickLoopOffsetMs(Number.NaN, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(-40, 1_000)).toBe(0)
   })
 })

@@ -36,6 +36,14 @@ import type { RecoveryScript } from './voiceAssets/recoveryManifest'
  */
 export const RECOVERY_BELL_CLEARANCE_MS = 1_000
 
+const monotonicNowMs = (): number =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+
+/** How far past its planned length a line may be and still be playing: its start, and the tracks' joins. */
+const FINISHED_MARGIN_MS = 1_000
+
 export class RecoveryPlayer {
   private readonly pl: CeremonyPlaylist
   private preparedScriptId: string | null = null
@@ -45,6 +53,10 @@ export class RecoveryPlayer {
   }
   private started = false
   private paused = false
+  /** When it started, and how long pauses have held it since: how long it has played. */
+  private startedAtMs = 0
+  private pausedAtMs = 0
+  private heldMs = 0
 
   /**
    * Build the native playlist for a recovery script — segment / silence
@@ -82,13 +94,37 @@ export class RecoveryPlayer {
   }
 
   /**
+   * Pause the rest line again if it is meant to be paused. Android restarts a
+   * player that was sounding when the app left the front; this puts it back
+   * (N-24). Nothing else changes: the position, and what resumes it.
+   */
+  hush(): void {
+    if (!this.paused) return
+    try {
+      this.pl.pause()
+    } catch {
+      // Already released.
+    }
+  }
+  /**
    * Suspend playback in place — the athlete paused mid-rest. The native
    * playlist keeps its position; the next `playIfDue` resumes it. A
-   * walkthrough that has not started yet has nothing to suspend.
+   * walkthrough that has not started, or has finished, has nothing to
+   * suspend.
    */
   pause(): void {
     if (!this.started || this.paused || !this.pl.loaded) return
+    // A line that has finished has nothing to hold. Marked paused, the
+    // resume would take it up again — and it played again, over the
+    // countdown, after a pause late in the rest: 5.9 s of a line said
+    // some 38 s before (findings doc §3k). Finished is judged by how long it
+    // has played against its own length, not by whether the player is
+    // sounding: leaving the app, Android pauses the player before the app
+    // hears of it, and a line still to finish must be held all the same.
+    const playedMs = monotonicNowMs() - this.startedAtMs - this.heldMs
+    if (playedMs > this.pl.plannedMs + FINISHED_MARGIN_MS) return
     this.paused = true
+    this.pausedAtMs = monotonicNowMs()
     this.pl.pause()
     logger.info('workout.recovery', 'recovery paused in place', {
       scriptId: safe(this.preparedScriptId),
@@ -106,6 +142,7 @@ export class RecoveryPlayer {
     if (this.started) {
       if (!this.paused) return
       this.paused = false
+      this.heldMs += monotonicNowMs() - this.pausedAtMs
       try {
         this.pl.resume(volume)
       } catch {
@@ -118,6 +155,8 @@ export class RecoveryPlayer {
     }
     if (restElapsedMs < RECOVERY_BELL_CLEARANCE_MS) return
     this.started = true
+    this.startedAtMs = monotonicNowMs()
+    this.heldMs = 0
     try {
       // Contract: the script finishes before the round warning starts —
       // the analyzer checks this play's observed end against the next

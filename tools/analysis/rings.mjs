@@ -45,7 +45,7 @@ import { detectViolations, parseVizRecords } from './token-forensics.mjs'
  * ring on this PC was ordinarily painted some 54 ms after its time and the
  * worst in 22 runs was 68; with N-18 fixed those are about 4 and 21.
  */
-export const RING_LATE_WARN_MS = 100
+export const RING_LATE_WARN_MS = 50
 /** A ring whose time came this close to the end of the capture may simply not have been painted yet. */
 export const TAIL_MS = 500
 /**

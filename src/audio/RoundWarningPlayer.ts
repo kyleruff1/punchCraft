@@ -117,6 +117,19 @@ export class RoundWarningPlayer {
   }
 
   /**
+   * Pause the countdown again if it is meant to be paused. Android restarts a
+   * player that was sounding when the app left the front; this puts it back
+   * (N-24). Nothing else changes: the position, and what resumes it.
+   */
+  hush(): void {
+    if (!this.paused) return
+    try {
+      this.pl.pause()
+    } catch {
+      // Already released.
+    }
+  }
+  /**
    * Suspend a talking warning in place — the athlete paused inside the
    * warning window. The playlist keeps its position and the session
    * clock keeps the remaining rest, so on resume the countdown still

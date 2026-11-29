@@ -1,26 +1,17 @@
 /**
- * Found, not fixed (findings doc, §3j): a call can be cut short by a timer
- * left over from before a pause.
- *
- * THIS PINS TODAY'S BEHAVIOUR. It does not say the behaviour is wanted.
+ * A timer from before a pause cannot touch a later call (N-26).
  *
  * Every per-bar call parks its player back at the start once the clip has
  * finished, from a timer set when the call was sent. The timer carries the
- * call's generation — a per-clip counter — and does nothing if the clip has
- * been sent again since.
+ * call's generation and does nothing if the clip has been sent again since.
  *
- * A pause clears those counters (`cancel(safety)`), so the next send of the
- * same clip starts again at 1 — the number the timer from before the pause is
- * still holding. If the athlete pauses and resumes inside the couple of
- * seconds that timer has left, and the same call comes round again (the same
- * bar's call does, every bar), the old timer passes its own guard and PAUSES
- * THE PLAYER THAT IS SOUNDING THE NEW CALL.
+ * A pause clears the generations (`cancel(safety)`). They used to be a
+ * per-clip counter, so the next send of the same clip started again at 1 —
+ * the number the old timer held — and the old timer paused the player
+ * sounding the new call. They now come from one counter that never restarts.
  *
- * `release()` deliberately does not clear the counters, for exactly this
- * reason, and says so in a comment. `cancel(safety)` does.
- *
- * Narrow: pause and resume within about a clip's length plus 200 ms of a call,
- * with the same call due again. One call is cut; the next is unaffected.
+ * And a call sent just before a pause, on a player still rewinding, used to
+ * start once the rewind settled — inside the pause.
  */
 jest.mock('expo-audio', () => ({
   createAudioPlayer: () => {
@@ -40,6 +31,8 @@ function rig() {
   /** When the click-script player was played and paused, on the rig's clock. */
   const plays: number[] = []
   const pauses: number[] = []
+  /** What `seekTo` returns; a test may hold a rewind in flight. */
+  let seek: () => Promise<void> = () => Promise.resolve()
   const output = new VoiceOutputExpo({
     clock: () => clock,
     schedule: (fn, delayMs) => {
@@ -54,7 +47,7 @@ function rig() {
     createClickScriptPlayer: (() =>
       ({
         volume: 1,
-        seekTo: () => Promise.resolve(),
+        seekTo: () => seek(),
         play: () => plays.push(clock),
         pause: () => pauses.push(clock),
         remove: () => {},
@@ -65,6 +58,9 @@ function rig() {
     output,
     plays,
     pauses,
+    setSeek(next: () => Promise<void>): void {
+      seek = next
+    },
     /** Move the clock on, firing each timer as it falls due, and let promises settle. */
     async advance(ms: number): Promise<void> {
       const until = clock + ms
@@ -83,8 +79,8 @@ function rig() {
 
 const CALL = { text: 'One, two!', module: 77, durationMs: 700 }
 
-describe('found, not fixed: a timer from before a pause', () => {
-  it('pauses the same call when it is sent again after the resume', async () => {
+describe('a timer from before a pause', () => {
+  it('leaves the same call alone when it is sent again after the resume', async () => {
     const h = rig()
     h.output.playClickScript(CALL) // sent at 0; its timer is due at 700 + the pad
     await h.advance(300)
@@ -96,12 +92,15 @@ describe('found, not fixed: a timer from before a pause', () => {
     await h.advance(0) // its rewind settles, and it plays
     expect(h.plays).toEqual([0, 500]) // sounding from 500, for 700 ms
 
-    // The first call's timer falls due while the second is still sounding…
+    // The first call's timer falls due while the second is still sounding,
+    // and does nothing to it.
     const staleAt = CALL.durationMs + CLICK_SCRIPT_PREARM_PAD_MS
     expect(staleAt).toBeLessThan(500 + CALL.durationMs)
     await h.advance(staleAt - 500)
-    // …and pauses it, some 300 ms before its end.
-    expect(h.pauses).toEqual([300, staleAt])
+    expect(h.pauses).toEqual([300])
+    // The second call's own timer still parks its player once it is done.
+    await h.advance(500 + CALL.durationMs + CLICK_SCRIPT_PREARM_PAD_MS - staleAt)
+    expect(h.pauses).toEqual([300, 500 + CALL.durationMs + CLICK_SCRIPT_PREARM_PAD_MS])
   })
 
   it('leaves it alone when there was no pause: the counter has moved on', async () => {
@@ -112,5 +111,33 @@ describe('found, not fixed: a timer from before a pause', () => {
     await h.advance(CALL.durationMs + CLICK_SCRIPT_PREARM_PAD_MS - 500)
     // The first timer saw a newer generation and did nothing.
     expect(h.pauses).toEqual([])
+  })
+})
+
+describe('a call sent just before a pause', () => {
+  it('does not start inside the pause once its rewind settles', async () => {
+    const h = rig()
+    h.output.playClickScript(CALL)
+    // Sent again before it was re-armed: this send has to rewind first.
+    await h.advance(500)
+    let settle: () => void = () => {}
+    h.setSeek(() => new Promise<void>((resolve) => (settle = resolve)))
+    h.output.playClickScript(CALL) // its rewind is still in flight…
+    h.output.cancel(AUDIO_PRIORITY.safety) // …when the workout is paused
+    settle()
+    await h.advance(0)
+    expect(h.plays).toEqual([0])
+  })
+
+  it('still starts once its rewind settles when nothing paused it', async () => {
+    const h = rig()
+    h.output.playClickScript(CALL)
+    await h.advance(500)
+    let settle: () => void = () => {}
+    h.setSeek(() => new Promise<void>((resolve) => (settle = resolve)))
+    h.output.playClickScript(CALL)
+    settle()
+    await h.advance(0)
+    expect(h.plays).toEqual([0, 500])
   })
 })

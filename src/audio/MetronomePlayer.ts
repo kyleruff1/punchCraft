@@ -93,6 +93,14 @@ export class MetronomePlayer {
    */
   private unsubscribeStatus: (() => void) | null = null
   /**
+   * False while a start part-way into the loop waits for its seek to land:
+   * until then the playhead is still at the top, and a position report
+   * would tell the transport the click is somewhere it is not.
+   */
+  private reporting = true
+  /** Bumped on every start, so a seek that lands late cannot act for a later one. */
+  private starts = 0
+  /**
    * The silent timing observer (GH #291, C2), or null — distinct from the
    * transport position `observer` above. What it measures on a loop is the
    * swap gap: `workout.metronome.swap` dispatch → the new loop's first
@@ -107,10 +115,16 @@ export class MetronomePlayer {
   }
 
   /**
-   * Start (or restart) the click at `loop`, `volume`. Idempotent when
-   * called with the same loop; a different loop reloads the playlist
-   * and starts from the top so the click always begins on the
-   * downbeat.
+   * Start (or restart) the click at `loop`, `volume`, `fromMs` into the
+   * loop. Same loop: it is taken up again there; a different loop reloads
+   * the playlist.
+   *
+   * `fromMs` is where the round is in the loop's beat (N-29, N-30): a
+   * resume or a section swap lands wherever the round is, and a loop
+   * started from its top there plays its downbeat off the round's beat
+   * for as long as it runs. 0 is the top, as before. Started part-way, the
+   * loop is silent until its seek lands, so no stray click from the top
+   * is heard, and it reports no position until then.
    *
    * Optional `observer` (M39-V2 Phase W0-c-ii) receives a position
    * report on every `playlistStatusUpdate` from the underlying
@@ -118,9 +132,29 @@ export class MetronomePlayer {
    * `MetronomeTransport.correct` so the JS-side tick stays in sync
    * with the native audio backend.
    */
-  start(loop: MetronomeLoop, volume: number, observer?: MetronomePlayerObserver): void {
+  start(
+    loop: MetronomeLoop,
+    volume: number,
+    observer?: MetronomePlayerObserver,
+    fromMs: number = 0,
+  ): void {
     if (!this.available) return
     this.volume = clampVolume(volume)
+    const start = (this.starts += 1)
+    const fromSec = Math.max(0, fromMs) / 1000
+    const seeking = fromSec > 0
+    this.reporting = !seeking
+    /** Seek a playing loop to where the round is, then let it be heard. */
+    const takeUp = (playlist: AudioPlaylist): void => {
+      playlist.volume = 0
+      void Promise.resolve(playlist.seekTo(fromSec))
+        .catch(() => undefined)
+        .then(() => {
+          if (start !== this.starts || this.playlist !== playlist) return
+          playlist.volume = this.volume
+          this.reporting = true
+        })
+    }
     // Rebind the observer every start — a new caller (or a
     // no-observer test double) replaces the previous one. The
     // subscription itself is bound to `this.playlist` and re-added
@@ -130,8 +164,16 @@ export class MetronomePlayer {
       // Same loop: seek to zero and resume — nothing to rebuild.
       // The status listener stays attached to the existing playlist.
       try {
-        this.playlist?.seekTo(0)
-        this.playlist?.play()
+        if (seeking && this.playlist) {
+          // Silent BEFORE it plays: a loop played and then silenced sounds
+          // its top for a moment — a stray click, off the beat.
+          this.playlist.volume = 0
+          this.playlist.play()
+          takeUp(this.playlist)
+        } else {
+          this.playlist?.seekTo(0)
+          this.playlist?.play()
+        }
       } catch (error) {
         logger.warn('workout.metronome', 'restart failed', {
           error: safe(String(error)),
@@ -152,9 +194,11 @@ export class MetronomePlayer {
         loop: 'single',
         updateInterval: this.timing ? OBSERVED_PLAYLIST_UPDATE_INTERVAL_MS : 500,
       })
-      this.playlist.volume = this.volume
+      // Silent before it plays when it is to be taken up part-way (see above).
+      this.playlist.volume = seeking ? 0 : this.volume
       const dispatchMs = this.timing?.nowMs()
       this.playlist.play()
+      if (seeking) takeUp(this.playlist)
       this.loaded = loop
       this.attachStatusListener(this.playlist)
       const playId = this.timing?.mintPlayId('metronome') ?? null
@@ -162,6 +206,8 @@ export class MetronomePlayer {
         division: safe(loop.division),
         swing: safe(loop.swing),
         durationMs: safe(loop.durationMs),
+        // Where in the loop it was started: where the round is in its beat.
+        fromMs: safe(Math.round(fromSec * 1000)),
         playId: safe(playId),
       })
       if (this.timing !== null && playId !== null && dispatchMs !== undefined) {
@@ -216,6 +262,7 @@ export class MetronomePlayer {
           ) => { remove?: () => void } | (() => void)
         }
       ).addListener?.('playlistStatusUpdate', (status: PlaylistStatusLike) => {
+        if (!this.reporting) return
         try {
           obs.onPositionReport({
             wrappedPositionSec: status.currentTime,
@@ -240,6 +287,15 @@ export class MetronomePlayer {
         error: safe(String(error)),
       })
       this.unsubscribeStatus = null
+    }
+  }
+
+  /** Pause the loop if it is sounding, and change nothing else (`VoiceOutputPort.hush`). */
+  hush(): void {
+    try {
+      if (this.playlist?.playing) this.playlist.pause()
+    } catch {
+      // Already gone.
     }
   }
 

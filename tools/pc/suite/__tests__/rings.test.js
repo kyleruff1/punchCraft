@@ -97,7 +97,7 @@ describe('ringReport', () => {
     )
     expect(report.late).toEqual([{ cueId: 'a', ordinal: 0, lateMs: late }])
     expect(ringVerdict(report).soft[0]).toMatch(
-      /1 ring\(s\) were painted more than 100 ms after their time — worst: ring 1 of a, 130 ms/,
+      /1 ring\(s\) were painted more than 50 ms after their time — worst: ring 1 of a, 80 ms/,
     )
   })
 

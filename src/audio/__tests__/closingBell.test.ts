@@ -29,10 +29,12 @@ jest.mock('expo-audio', () => ({
 }))
 jest.mock('expo-speech', () => ({ speak: () => {}, stop: () => {} }))
 
-import { VoiceOutputExpo } from '../VoiceOutputExpo'
+import { BELL_RELEASE_CAP_MS, VoiceOutputExpo } from '../VoiceOutputExpo'
 import { replaceSinks } from '@diagnostics/logger'
 
 interface FakePlayer {
+  /** What native reports; left undefined, as most players in these tests do. */
+  playing?: boolean
   duration: number
   volume: number
   currentTime: number
@@ -169,6 +171,40 @@ describe('a bell that is still ringing when the screen frees its audio', () => {
   })
 })
 
+describe('a spared bell that began to sound late (N-31)', () => {
+  it('is kept until its player says it has stopped, not freed when its length is up', async () => {
+    const h = rig()
+    await h.output.preload({ light: true })
+    h.output.playAsset('bell')
+    const bell = h.bell()
+    // Its player started sounding 200 ms after it was told to.
+    bell.playing = true
+    h.advance(300)
+    h.output.release()
+    h.advance(BELL_MS - 300 + 100)
+    // Its length since it was rung is up; it is still sounding.
+    expect(h.freed).not.toContain(bell)
+    h.advance(100)
+    bell.playing = false
+    h.advance(50)
+    expect(h.freed).toContain(bell)
+  })
+
+  it('is freed a second past its length at the latest, if its player never says', async () => {
+    const h = rig()
+    await h.output.preload({ light: true })
+    h.output.playAsset('bell')
+    const bell = h.bell()
+    bell.playing = true
+    h.advance(200)
+    h.output.release()
+    h.advance(BELL_MS - 200 + BELL_RELEASE_CAP_MS - 60)
+    expect(h.freed).not.toContain(bell)
+    h.advance(120)
+    expect(h.freed).toContain(bell)
+  })
+})
+
 describe('the record of a spared bell', () => {
   // Nobody is listening on a device. These two lines are how a capture says
   // the closing bell rang out.
@@ -207,7 +243,8 @@ describe('the record of a spared bell', () => {
     h.advance(BELL_MS)
     expect(lines[1]).toEqual({
       message: 'bell freed after its ring',
-      fields: { sinceRungMs: BELL_MS },
+      // Where its playhead was, and the clip's length: the fake does not move.
+      fields: { sinceRungMs: BELL_MS, how: 'ended', positionMs: 0, lengthMs: BELL_MS },
     })
     expect(lines).toHaveLength(2)
   })

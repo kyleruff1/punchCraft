@@ -1,24 +1,19 @@
 /**
- * Found, not fixed (findings doc, §3j): after a resume the avatar holds a
- * strike pose until the next punch.
- *
- * THIS PINS TODAY'S BEHAVIOUR. It does not say the behaviour is wanted.
+ * The avatar after a resume (N-27).
  *
  * The avatar's pose is a function of how long ago its punch began, measured
  * in transport ticks: the tick now, less the tick sampled when the punch was
  * adopted. A pause stops the transport and a resume starts a NEW one at tick
- * 0 (`MetronomeTransport.start`: "Absolute tick resets to 0"). The sampled
- * tick is from the old transport and is not resampled, so "now less then" is
- * negative — by however many ticks of the round had passed.
+ * 0 (`MetronomeTransport.start`: "Absolute tick resets to 0"), with a new
+ * generation. The sampled tick is from the old transport, so "now less then"
+ * is negative — and the pose clamps a negative age to the strike. The avatar
+ * held the strike (or a pump's retract) until the next punch, or until the
+ * new transport had counted back up to the old tick.
  *
- * The pose function clamps a negative age to zero, and at zero the pose is
- * the strike. So the avatar shows the strike — or, for a repeated punch, its
- * retract — until either the next punch is adopted and resamples, or the new
- * transport counts back up to the old tick, which takes as long as the round
- * had already run.
- *
- * Both halves are pure and are pinned here; the hook that joins them
- * (`useAvatarFrameClock`) is a worklet and is not run.
+ * The frame's pose is now decided by `avatarStepForFrame`, which knows the
+ * generation the punch was adopted on: a frame on a later one is guard. The
+ * hook that calls it is a worklet and is not run here; an emulator drive
+ * that pauses is what sees it.
  */
 // Reanimated needs a native binding this workstation does not have. The
 // helpers under test never touch it; a stub of the imported names lets the
@@ -36,7 +31,7 @@ import {
   type SharedTransportAnchor,
 } from '@domain/timing/SharedTransportAnchor'
 
-import { avatarFrameAtWorklet } from '../useAvatarFrameClock'
+import { avatarFrameAtWorklet, avatarStepForFrame } from '../useAvatarFrameClock'
 
 const TICKS_PER_MS = 0.96 // 120 bpm
 const anchor = (over: Partial<SharedTransportAnchor>): SharedTransportAnchor =>
@@ -49,7 +44,7 @@ const anchor = (over: Partial<SharedTransportAnchor>): SharedTransportAnchor =>
     ...over,
   }) as SharedTransportAnchor
 
-describe('found, not fixed: the avatar after a resume', () => {
+describe('the two halves, which alone still read a negative age as the strike', () => {
   // A punch adopted 60 s into the round, with a 500 ms window.
   const WINDOW_MS = 500
   const adoptedAtMs = 60_000
@@ -80,5 +75,40 @@ describe('found, not fixed: the avatar after a resume', () => {
     expect(avatarFrameAtWorklet(ageAt(resumedAtMs + adoptedAtMs + 2_000), WINDOW_MS, false)).toBe(
       'guard',
     )
+  })
+})
+
+describe('avatarStepForFrame', () => {
+  const WINDOW_MS = 500
+  const frame = (over: Partial<Parameters<typeof avatarStepForFrame>[0]>) =>
+    avatarStepForFrame({
+      adoptedGeneration: 1,
+      generation: 1,
+      elapsedMs: 100,
+      windowMs: WINDOW_MS,
+      isLast: false,
+      pump: false,
+      ...over,
+    })
+
+  it('runs the punch cycle on the transport it was adopted on', () => {
+    expect(frame({ elapsedMs: 100 })).toBe('step1')
+    expect(frame({ elapsedMs: 100, pump: true })).toBe('step2')
+    expect(frame({ elapsedMs: 2_000 })).toBe('guard')
+  })
+
+  it('is guard on a later transport, whatever the age reads: a resume restarted it', () => {
+    // The age a resume produces: negative by the round's run so far.
+    expect(frame({ generation: 2, elapsedMs: -59_000 })).toBe('guard')
+    expect(frame({ generation: 2, elapsedMs: -59_000, pump: true })).toBe('guard')
+    expect(frame({ generation: 2, elapsedMs: 100 })).toBe('guard')
+  })
+
+  it('matches the pose function exactly when the generation has not moved', () => {
+    for (const elapsedMs of [-50, 0, 90, 300, 410, 499, 600, 5_000])
+      for (const pump of [false, true])
+        expect(frame({ elapsedMs, pump })).toBe(
+          avatarFrameAtWorklet(elapsedMs, WINDOW_MS, false, pump),
+        )
   })
 })

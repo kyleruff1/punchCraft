@@ -37,7 +37,8 @@ interface Rig {
   unmount(): void
 }
 
-function mount(script: QaScriptStep[] | undefined): Rig {
+/** `workClock`: the round's own clock, as the live screen reads it; absent, steps are chained. */
+function mount(script: QaScriptStep[] | undefined, workClock?: () => number): Rig {
   let at = 0
   const did: string[] = []
   const said: string[] = []
@@ -87,6 +88,7 @@ function mount(script: QaScriptStep[] | undefined): Rig {
       exit: () => {
         did.push(`exit@${at}`)
       },
+      ...(workClock ? { workElapsedMs: workClock } : {}),
     })
     return null
   }
@@ -155,6 +157,26 @@ describe('pauses in a round', () => {
       'pause work~1~2000~100',
       'resume work~1~2000~100',
     ])
+    h.unmount()
+  })
+
+  it('aims a step by the round’s own clock, where the host can read it', () => {
+    // Timers fire late, and chained ones add their lateness up: on an
+    // emulator a pause meant for a round's last tick fell after the bell. Here
+    // the round's clock has run 40 ms past where the chain assumes when the
+    // first hold ends, so the second pause comes 40 ms sooner.
+    let workMs = 0
+    const h = mount(steps('work~1~1000~300,work~1~2000~100'), () => workMs)
+    h.enter('work', 0)
+    h.advance(1_000)
+    expect(h.did).toEqual(['pause:script@1000'])
+    workMs = 1_040
+    h.advance(300)
+    expect(h.did[1]).toBe('resume@1300')
+    h.advance(959)
+    expect(h.did).toHaveLength(2)
+    h.advance(1)
+    expect(h.did[2]).toBe('pause:script@2260')
     h.unmount()
   })
 

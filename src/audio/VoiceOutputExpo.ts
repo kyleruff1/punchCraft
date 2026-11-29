@@ -165,6 +165,11 @@ export const COACH_LANE_RELEASE_GRACE_MS = 50
  * length yet (a player reads 0 until its clip has loaded). `bell.wav` is
  * 1,180 ms, measured from the file; the three tones are 60 to 300 ms.
  */
+/** How often a spared bell is asked whether it is still sounding, once its length is up (N-31). */
+export const BELL_RELEASE_POLL_MS = 50
+/** The longest a spared bell is kept past its length, if its player never says it has stopped. */
+export const BELL_RELEASE_CAP_MS = 1_000
+
 export const UNMEASURED_BELL_RING_MS = 1_500
 
 /** Clips carried on the bells volume rather than the voice volume (doc §25). */
@@ -400,8 +405,15 @@ export class VoiceOutputExpo implements VoiceOutputPort {
    * set-dependent drift Kyle heard, 2026-09-03). Membership = "at 0, ready".
    */
   private readonly clickScriptArmed = new Set<number>()
-  /** Per-module play generation, so a scheduled pre-arm never seeks a player that has since replayed. */
+  /**
+   * Each module's latest play generation, so a scheduled pre-arm never seeks
+   * a player that has since replayed. The numbers come from one counter that
+   * never restarts (`clickScriptSerial`), so clearing or deleting an entry —
+   * a pause, an eviction, a one-shot release — can never let a stale timer
+   * match a fresh play (N-26).
+   */
   private readonly clickScriptGen = new Map<number, number>()
+  private clickScriptSerial = 0
 
   /**
    * Strictly monotonic for the life of this instance, bumped by BOTH
@@ -586,6 +598,8 @@ export class VoiceOutputExpo implements VoiceOutputPort {
    * means "no baseline yet" (fresh start, or after stop).
    */
   private metronomeLastSampleMs = 0
+  /** Where in the loop the click was started, in seconds: the transport's tick 0 is that point, not the top. */
+  private metronomeFromSec = 0
 
   metronome = {
     start: (
@@ -598,6 +612,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
       },
       volume: number,
       baseBpm?: number,
+      fromMs: number = 0,
     ): void => {
       // Start the transport FIRST so a status callback firing during
       // playlist creation (unlikely but possible) sees the fresh
@@ -607,6 +622,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
         this.metronomeLoopCount = 0
         this.metronomeLastWrappedSec = 0
         this.metronomeLastSampleMs = 0
+        this.metronomeFromSec = Math.max(0, fromMs) / 1000
         this.metronomeTransport.start(baseBpm)
       }
       // MUTE-ONLY refinement (Kyle 2026-09-04, the round-open spike): a
@@ -713,8 +729,12 @@ export class VoiceOutputExpo implements VoiceOutputPort {
                 }
                 this.metronomeLastSampleMs = report.sampleMonotonicMs
                 this.metronomeLastWrappedSec = report.wrappedPositionSec
+                // Less where the loop was started: the transport began at tick
+                // 0 with the playhead already that far in.
                 const absoluteSec =
-                  this.metronomeLoopCount * report.loopDurationSec + report.wrappedPositionSec
+                  this.metronomeLoopCount * report.loopDurationSec +
+                  report.wrappedPositionSec -
+                  this.metronomeFromSec
                 const observedAbsoluteTick = absoluteSec * snap.ticksPerSecond
                 this.metronomeTransport.correct({
                   observedAbsoluteTick,
@@ -723,7 +743,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
                 })
               },
             }
-      this.metronomePlayer.start(loop, volume, observer)
+      this.metronomePlayer.start(loop, volume, observer, fromMs)
     },
     stop: (): void => {
       this.metronomePlayer.stop()
@@ -1354,7 +1374,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
       // silence).
       const armed = this.clickScriptArmed.has(clip.module)
       this.clickScriptArmed.delete(clip.module)
-      const gen = (this.clickScriptGen.get(clip.module) ?? 0) + 1
+      const gen = (this.clickScriptSerial += 1)
       this.clickScriptGen.set(clip.module, gen)
       this.clickScriptPlayer = player
       player.volume = this.callsMuted() ? 0 : this.volumes.voice
@@ -1464,6 +1484,10 @@ export class VoiceOutputExpo implements VoiceOutputPort {
         const once = (path: string): void => {
           if (spoken) return
           spoken = true
+          // The rewind is async. If the workout was paused (or the clip sent
+          // again) while it settled, this play is no longer wanted: a call
+          // sent just before a pause must not start inside it.
+          if (this.clickScriptGen.get(module) !== gen) return
           speak(path)
         }
         const fallback = this.schedule(() => once('seek-stalled'), 750)
@@ -1944,23 +1968,52 @@ export class VoiceOutputExpo implements VoiceOutputPort {
         sinceRungMs: safe(Math.round(now - ring.rungAtMs)),
         ringsForMs: safe(Math.round(ringsForMs)),
       })
-      this.schedule(() => {
+      // Its length since it was RUNG is not its ring: a player sounds some
+      // time after it is told to — 46-70 ms on the PC, 154-217 ms on an
+      // emulator — and freeing it on the clock cut that much off its end
+      // (N-31). So once its length is up, it is freed when the player says
+      // it has stopped sounding, and at the latest a second later.
+      const latestAt = now + ringsForMs + BELL_RELEASE_CAP_MS
+      const freeWhenQuiet = (): void => {
+        let sounding = false
+        try {
+          sounding = player.playing === true
+        } catch {
+          // Already gone: nothing is sounding.
+        }
+        if (sounding && this.clock() < latestAt) {
+          this.schedule(freeWhenQuiet, BELL_RELEASE_POLL_MS)
+          return
+        }
+        // Where its playhead was, and how long the clip is: the proof that it
+        // reached its end, on a device nobody is listening to.
+        let positionMs: number | null = null
+        let lengthMs: number | null = null
+        try {
+          positionMs = Math.round((player.currentTime ?? 0) * 1000)
+          lengthMs = Number.isFinite(player.duration) ? Math.round(player.duration * 1000) : null
+        } catch {
+          // Already gone.
+        }
         releaseAudioPlayer(player)
         logger.info('workout.voice.bell', 'bell freed after its ring', {
           sinceRungMs: safe(Math.round(this.clock() - ring.rungAtMs)),
+          // `ended`: the player said it had stopped. `latest`: it never said.
+          how: safe(sounding ? 'latest' : 'ended'),
+          positionMs: safe(positionMs),
+          lengthMs: safe(lengthMs),
         })
-      }, ringsForMs)
+      }
+      this.schedule(freeWhenQuiet, ringsForMs)
     }
     this.players.clear()
     this.ringing.clear()
     for (const player of this.clickScriptPlayers.values()) releaseAudioPlayer(player)
     this.clickScriptPlayers.clear()
     this.clickScriptArmed.clear()
-    // clickScriptGen is deliberately NOT cleared. It holds no native handle —
-    // only a monotonic per-module counter that in-flight pre-arm timers
-    // captured and compare against. Clearing it restarts those counters at 1,
-    // so a stale timer from before the release would match a fresh generation
-    // and write a dead player into the live cache.
+    // clickScriptGen is left as it is. Its numbers come from one counter that
+    // never restarts, so a stale timer can never match a later play whether
+    // the map is cleared or not (N-26); there is nothing to gain by clearing.
     this.clickScriptPlayer = null
     for (const player of this.oneShotPlayers) releaseAudioPlayer(player)
     this.oneShotPlayers.clear()
@@ -1985,6 +2038,21 @@ export class VoiceOutputExpo implements VoiceOutputPort {
    * Read by the QA return probe (`_useQaReturnProbe.ts`); never by the
    * workout.
    */
+  /** The port's `hush`: every player paused, nothing else touched. */
+  hush(): void {
+    const quiet = (player: AudioPlayer): void => {
+      try {
+        if (player.playing === true) player.pause()
+      } catch {
+        // Already released.
+      }
+    }
+    for (const player of this.players.values()) quiet(player)
+    for (const player of this.oneShotPlayers) quiet(player)
+    for (const player of this.clickScriptPlayers.values()) quiet(player)
+    this.metronomePlayer.hush()
+  }
+
   soundingNow(): { pool: number; oneShots: number; clickScripts: number; metronome: boolean } {
     const playing = (player: AudioPlayer): boolean => {
       try {
