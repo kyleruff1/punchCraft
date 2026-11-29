@@ -43,6 +43,13 @@ export interface QaScriptHost {
   resume(): void
   /** What the Exit control does. */
   exit(): void
+  /**
+   * The round's own clock, now, when the host can read it. A step in a round
+   * is aimed by it: chained timers each fire a little late, and on an
+   * emulator the lateness added up past a round's last tick, so the pause
+   * meant for it fell after the bell. Absent, steps are chained as before.
+   */
+  workElapsedMs?: () => number
 }
 
 type Timer = ReturnType<typeof setTimeout>
@@ -131,7 +138,10 @@ export function useQaScript(host: QaScriptHost): void {
     const chain = (index: number, fromMs: number): void => {
       const step = pauses[index]
       if (!step) return
-      later(Math.max(0, step.atMs - fromMs), () => {
+      // In a round, from where its clock really is; elsewhere, from the last step.
+      const clock = phase === 'work' ? hostRef.current.workElapsedMs?.() : undefined
+      const into = typeof clock === 'number' && Number.isFinite(clock) ? clock : fromMs
+      later(Math.max(0, step.atMs - into), () => {
         // The phase moved on before this fell due, or somebody else paused.
         if (chained.current !== key) return say('missed', step)
         if (hostRef.current.phase === 'paused') {

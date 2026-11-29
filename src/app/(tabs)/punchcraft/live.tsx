@@ -68,7 +68,11 @@ import { useQaReturnProbe } from './_useQaReturnProbe'
 import { useQaScript } from './_useQaScript'
 import { useWorkoutRunner, type SessionEndOutcome } from './_useWorkoutRunner'
 import { useSharedTransportAnchor } from '@audio/useSharedTransportAnchor'
-import { SHARED_WORK_CLOCK_STOPPED, type SharedWorkClock } from '@domain/timing/SharedWorkClock'
+import {
+  SHARED_WORK_CLOCK_STOPPED,
+  type SharedWorkClock,
+  sharedWorkElapsedMs,
+} from '@domain/timing/SharedWorkClock'
 import { VoiceOutputExpo } from '@audio/VoiceOutputExpo'
 import { isWorkoutActive, shouldHoldAudio } from './_audioHold'
 import { fillOptionsForRecipe } from '@audio/fillOptionsForRecipe'
@@ -829,6 +833,7 @@ export default function LiveScreen(): React.JSX.Element {
     exit: () => {
       if (!stopForExit()) router.back()
     },
+    workElapsedMs: () => sharedWorkElapsedMs(workClock.value, performance.now()),
   })
 
   const roundGoal = workout.schedule[Math.max(0, live.roundIndex)]?.targetPunches
