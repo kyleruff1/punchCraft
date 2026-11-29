@@ -272,7 +272,25 @@ export function parseLogcat(logcatText) {
       continue
     }
     if (body.includes('workout.clickScript.skipped')) {
-      events.push({ type: 'clickScript.skipped', ts, slot: extractField(body, 'slot'), raw: body })
+      events.push({
+        type: 'clickScript.skipped',
+        ts,
+        kind: extractField(body, 'kind'),
+        slot: extractField(body, 'slot'),
+        dispatchAtMs: numField(body, 'dispatchAtMs'),
+        reason: extractField(body, 'reason'),
+        raw: body,
+      })
+      continue
+    }
+    if (body.includes('workout.round.plan')) {
+      events.push({
+        type: 'round.plan',
+        ts,
+        roundIndex: numField(body, 'roundIndex'),
+        planHash: extractField(body, 'planHash'),
+        raw: body,
+      })
       continue
     }
     if (body.includes('workout.clickScript.dispatch')) {
@@ -649,7 +667,7 @@ function classifyRunHealth(t0, reanchor, verdicts, extras, dispatcher, provenanc
   const assetMissing = dispatcher.assetMissingCount
   const notArmed = expectsScoreSlots && !dispatcher.armed
 
-  const stale = provenance.state === 'mismatch'
+  const provenanceStale = provenance.state === 'mismatch'
   const identityUnknown = provenance.state === 'unavailable'
   // The three SCORE-PATH gates fire on records only the score path writes
   // (`deferred`, `assetMissing`) or on expectations only it creates
@@ -661,7 +679,7 @@ function classifyRunHealth(t0, reanchor, verdicts, extras, dispatcher, provenanc
   // They are INERT on a click-path workout — which is every shipped sample:
   // no such manifest has a combo-announce, and the click path writes neither
   // record. The gates below are what that path actually has.
-  const gateSuppressed = stale || identityUnknown
+  const gateSuppressed = provenanceStale || identityUnknown
   const newGates = deferred > 0 || assetMissing > 0 || notArmed
   const reanchorRegression = reanchor.inRound1 > RE_ANCHOR_REGRESSION_CEILING
 
@@ -683,6 +701,19 @@ function classifyRunHealth(t0, reanchor, verdicts, extras, dispatcher, provenanc
   // manifest's own under-count went unseen for months (N-20): every such
   // run read as "105 %" and passed.
   const moreCallsThanPlanned = callsExpected > 0 && callsDispatched > callsExpected
+  // By name (`matchCallsByName`), where the capture says which plan it ran.
+  const byName = dispatcher.callsByName ?? null
+  const planStale =
+    byName !== null &&
+    byName.planHash.manifest !== null &&
+    byName.planHash.capture !== null &&
+    byName.planHash.manifest !== byName.planHash.capture
+  const namedMissing = byName && !planStale ? byName.missing.length : 0
+  const namedSkipped = byName && !planStale ? byName.skipped.length : 0
+  const namedExtra = byName && !planStale ? byName.extra.length : 0
+  // A planned call that was never sent, with no record of why. On the PC
+  // nothing loses a log line, so one fails; a device's log drops lines.
+  const callsMissingFail = byName !== null && namedMissing > (byName.device ? CALLS_MISSING_DEVICE_LIMIT : 0)
 
   const hardFail =
     !t0 ||
@@ -691,6 +722,7 @@ function classifyRunHealth(t0, reanchor, verdicts, extras, dispatcher, provenanc
     duplicated > 0 ||
     playbackFailures > 0 ||
     noCalls ||
+    callsMissingFail ||
     (!gateSuppressed && newGates)
   const softWarn =
     late > 0 ||
@@ -700,6 +732,10 @@ function classifyRunHealth(t0, reanchor, verdicts, extras, dispatcher, provenanc
     reanchorRegression ||
     lowCalls ||
     moreCallsThanPlanned ||
+    // The coach drops a call when its lane is busy, by design: said, not failed.
+    namedSkipped > 0 ||
+    (namedMissing > 0 && !callsMissingFail) ||
+    namedExtra > 0 ||
     // A run that cannot be tied to its manifest's timeline is not a pass.
     identityUnknown ||
     (gateSuppressed && newGates)
@@ -732,14 +768,26 @@ function classifyRunHealth(t0, reanchor, verdicts, extras, dispatcher, provenanc
     noCalls,
     lowCalls,
     moreCallsThanPlanned,
+    ...(byName
+      ? {
+          callsNamed: {
+            planned: byName.planned,
+            matched: byName.matched,
+            skipped: namedSkipped,
+            missing: namedMissing,
+            extra: namedExtra,
+            planStale,
+          },
+        }
+      : {}),
     identityUnknown,
-    stale,
+    stale: provenanceStale || planStale,
     provenance: provenance.state,
     hardFail,
     softWarn,
     // STALE is checked AFTER hardFail so it can never mask a real failure,
     // and BEFORE softWarn so a stale-but-clean pair can never report green.
-    verdict: hardFail ? 'FAIL' : stale ? 'STALE' : softWarn ? 'WARN' : 'PASS',
+    verdict: hardFail ? 'FAIL' : provenanceStale || planStale ? 'STALE' : softWarn ? 'WARN' : 'PASS',
   }
 }
 
@@ -863,6 +911,18 @@ function renderRound(lines, round, several) {
       `| Loop calls dispatched (${label}) | ${dispatcher.callsDispatched} / ${dispatcher.expectedCallBars} bars (${pct}%${flag}) |`,
     )
   }
+  const named = health.callsNamed
+  if (named) {
+    lines.push(
+      named.planStale
+        ? `| Calls by name | not judged — the build ran another plan (${dispatcher.callsByName.planHash.capture}, manifest ${dispatcher.callsByName.planHash.manifest}): STALE |`
+        : `| Calls by name | ${named.matched} of ${named.planned} sent as planned · ${named.skipped} skipped, said why · ${named.missing} missing · ${named.extra} not in the plan |`,
+    )
+    for (const call of (dispatcher.callsByName?.missing ?? []).slice(0, 5))
+      lines.push(`| — missing | ${call.slot} at ${Math.round(call.dispatchAtMs)} ms |`)
+    for (const call of (dispatcher.callsByName?.skipped ?? []).slice(0, 5))
+      lines.push(`| — skipped | ${call.slot} at ${Math.round(call.dispatchAtMs)} ms (${call.reason ?? 'no reason'}) |`)
+  }
   lines.push(
     `| Clips that failed to load or play (${label}) | ${health.playbackFailures}` +
       `${health.playbackFailures > 0 ? ` — ${dispatcher.clipMissingCount} did not load, ${dispatcher.playFailedCount} did not play (fail)` : ''} |`,
@@ -958,6 +1018,53 @@ function parseArgs(argv) {
   return args
 }
 
+/** How near a dispatch's logged time must be to the plan's to be that call: the plan's own number, rounded. */
+export const CALL_TIME_MATCH_MS = 1
+/** How many planned calls may go unsent, with no record of a skip, before a DEVICE drive fails: its log drops lines. A PC drive fails on one. */
+export const CALLS_MISSING_DEVICE_LIMIT = 2
+
+/**
+ * A round's calls by name: every call the plan holds, held against what the
+ * runner sent and what it said it skipped.
+ *
+ * The runner logs each dispatch with the plan's own slot and time, and each
+ * call it drops with why (`workout.clickScript.skipped`), so a planned call
+ * is matched, skipped or missing — never a guess. Order does not matter: a
+ * section's first call may overtake one that is waiting.
+ *
+ * @param {{ slot: string, dispatchAtMs: number }[]} planned
+ * @param {{ slot?: string, dispatchAtMs?: number }[]} sent the round's call dispatches
+ * @param {{ slot?: string, dispatchAtMs?: number, reason?: string }[]} skipped the round's call skips
+ */
+export function matchCallsByName(planned, sent, skipped) {
+  const near = (a, b) =>
+    a.slot === b.slot &&
+    typeof b.dispatchAtMs === 'number' &&
+    Math.abs(a.dispatchAtMs - b.dispatchAtMs) <= CALL_TIME_MATCH_MS
+  const unsent = [...sent]
+  const missing = []
+  const skips = []
+  let matched = 0
+  for (const call of planned) {
+    const i = unsent.findIndex((d) => near(call, d))
+    if (i >= 0) {
+      unsent.splice(i, 1)
+      matched += 1
+      continue
+    }
+    const skip = skipped.find((s) => near(call, s))
+    if (skip) skips.push({ slot: call.slot, dispatchAtMs: call.dispatchAtMs, reason: skip.reason ?? null })
+    else missing.push({ slot: call.slot, dispatchAtMs: call.dispatchAtMs })
+  }
+  return {
+    planned: planned.length,
+    matched,
+    skipped: skips,
+    missing,
+    extra: unsent.map((d) => ({ slot: d.slot ?? null, dispatchAtMs: d.dispatchAtMs ?? null })),
+  }
+}
+
 /**
  * The rounds a manifest describes.
  *
@@ -1040,7 +1147,7 @@ function workPausesOf(events, roundIndex) {
   )
 }
 
-function judgeRound({ events, manifest, round, provenance, t0, window: wall, wholeCapture }) {
+function judgeRound({ events, manifest, round, provenance, t0, window: wall, wholeCapture, platform }) {
   // How far into the round an event fell: the log's time since the bell, less
   // the time the round was paused before it. The round's clock stops through
   // a pause and the log's does not, so without this everything after a pause
@@ -1082,12 +1189,35 @@ function judgeRound({ events, manifest, round, provenance, t0, window: wall, who
   }
   // Per-bar loop calls: counted against the round's expected number, not
   // itemized — some seventy near-identical verdicts would bury the report.
-  const callsDispatched = events
+  const callDispatches = events
     .filter((e) => e.type === 'clickScript.dispatch' && e.kind === 'call')
     .map((e) => ({ ...e, elapsedMs: elapsed(e) }))
-    .filter(inWindow).length
+    .filter(inWindow)
+  const callsDispatched = callDispatches.length
+  // By name, when both sides can say which plan: the manifest lists the
+  // round's calls and its plan's hash, and the capture logged the plan it
+  // ran (a build from before `workout.round.plan` did not, and is judged by
+  // count as it always was). A different hash is another plan: STALE.
+  const capturePlan = events.find((e) => e.type === 'round.plan' && e.roundIndex === (round.roundIndex ?? 0))
+  const byName =
+    Array.isArray(round.calls) && capturePlan
+      ? {
+          ...matchCallsByName(
+            round.calls,
+            callDispatches,
+            events
+              .filter((e) => e.type === 'clickScript.skipped' && e.kind === 'call')
+              .map((e) => ({ ...e, elapsedMs: elapsed(e) }))
+              .filter(inWindow),
+          ),
+          planHash: { manifest: round.planHash ?? null, capture: capturePlan.planHash ?? null },
+          device: platform !== 'web',
+        }
+      : null
   const dispatcher = {
     callsDispatched,
+    // Only where the calls could be named: a report from before reads as it always has.
+    ...(byName ? { callsByName: byName } : {}),
     expectedCallBars: round.expectedCallBars ?? 0,
     // Logged once, before the lead-in: it belongs to no round's window.
     armed: events.some((e) => e.type === 'slotDispatcher.armed'),
@@ -1163,6 +1293,18 @@ function combineHealth(parts) {
   for (const key of HEALTH_FLAGS) combined[key] = parts.some((h) => h[key] === true)
   combined.callCoveragePct =
     combined.callsExpected > 0 ? Math.round((combined.callsDispatched / combined.callsExpected) * 100) : null
+  combined.stale = parts.some((h) => h.stale === true)
+  const named = parts.map((h) => h.callsNamed).filter(Boolean)
+  if (named.length > 0) {
+    combined.callsNamed = {
+      planned: named.reduce((n, c) => n + c.planned, 0),
+      matched: named.reduce((n, c) => n + c.matched, 0),
+      skipped: named.reduce((n, c) => n + c.skipped, 0),
+      missing: named.reduce((n, c) => n + c.missing, 0),
+      extra: named.reduce((n, c) => n + c.extra, 0),
+      planStale: named.some((c) => c.planStale),
+    }
+  }
   combined.verdict = combined.hardFail ? 'FAIL' : combined.stale ? 'STALE' : combined.softWarn ? 'WARN' : 'PASS'
   return combined
 }
@@ -1192,6 +1334,7 @@ function combineHealth(parts) {
 export function verify(manifest, logcatText, options = {}) {
   const events = parseLogcat(logcatText)
   const provenance = checkProvenance(events, manifest)
+  const platform = capturePlatform(logcatText)
   const described = manifestRounds(manifest)
   const single = described.length === 1
 
@@ -1202,7 +1345,7 @@ export function verify(manifest, logcatText, options = {}) {
       return {
         roundIndex: round.roundIndex ?? 0,
         state: 'judged',
-        ...judgeRound({ events, manifest, round, provenance, t0, window, wholeCapture: single }),
+        ...judgeRound({ events, manifest, round, provenance, t0, window, wholeCapture: single, platform }),
       }
     }
     const found = findLaterRound(events, round.roundIndex ?? index, index === described.length - 1)
@@ -1210,7 +1353,7 @@ export function verify(manifest, logcatText, options = {}) {
     return {
       roundIndex: round.roundIndex ?? index,
       state: 'judged',
-      ...judgeRound({ events, manifest, round, provenance, t0: found.t0, window: found.window, wholeCapture: false }),
+      ...judgeRound({ events, manifest, round, provenance, t0: found.t0, window: found.window, wholeCapture: false, platform }),
     }
   })
 

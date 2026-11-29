@@ -68,6 +68,259 @@
         }
       ],
       "expectedCallBars": 50,
+      "calls": [
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 3431.9411764705883,
+          "firstNodeMs": 5647.058823529412
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 9079,
+          "firstNodeMs": 11294.117647058823
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 14726.05882352941,
+          "firstNodeMs": 16941.176470588234
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 20373.11764705882,
+          "firstNodeMs": 22588.235294117647
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 26020.176470588234,
+          "firstNodeMs": 28235.29411764706
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 31667.235294117643,
+          "firstNodeMs": 33882.35294117647
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 37314.294117647056,
+          "firstNodeMs": 39529.41176470588
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 42961.35294117647,
+          "firstNodeMs": 45176.470588235294
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 48608.41176470588,
+          "firstNodeMs": 50823.529411764706
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 54255.470588235294,
+          "firstNodeMs": 56470.58823529412
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 59902.529411764706,
+          "firstNodeMs": 62117.64705882353
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 65549.58823529411,
+          "firstNodeMs": 67764.70588235294
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 71196.64705882352,
+          "firstNodeMs": 73411.76470588235
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 76843.70588235294,
+          "firstNodeMs": 79058.82352941176
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 93784.88235294117,
+          "firstNodeMs": 96000
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 99431.94117647059,
+          "firstNodeMs": 101647.05882352941
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 105079,
+          "firstNodeMs": 107294.11764705883
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 110726.05882352941,
+          "firstNodeMs": 112941.17647058824
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 116373.11764705883,
+          "firstNodeMs": 118588.23529411765
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 122020.17647058824,
+          "firstNodeMs": 124235.29411764706
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 127667.23529411765,
+          "firstNodeMs": 129882.35294117648
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 143733.11764705883,
+          "firstNodeMs": 146823.5294117647
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 146556.64705882352,
+          "firstNodeMs": 149647.0588235294
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 149380.17647058822,
+          "firstNodeMs": 152470.5882352941
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 152203.70588235295,
+          "firstNodeMs": 155294.11764705883
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 155027.23529411765,
+          "firstNodeMs": 158117.64705882352
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 157850.76470588235,
+          "firstNodeMs": 160941.17647058822
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 160674.29411764705,
+          "firstNodeMs": 163764.70588235292
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 163497.82352941178,
+          "firstNodeMs": 166588.23529411765
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 166321.35294117648,
+          "firstNodeMs": 169411.76470588235
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 169144.88235294117,
+          "firstNodeMs": 172235.29411764705
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 171968.41176470587,
+          "firstNodeMs": 175058.82352941175
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 174791.9411764706,
+          "firstNodeMs": 177882.35294117648
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 177615.4705882353,
+          "firstNodeMs": 180705.88235294117
+        },
+        {
+          "slot": "call/5-6-5-.",
+          "dispatchAtMs": 180439,
+          "firstNodeMs": 183529.41176470587
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 195279,
+          "firstNodeMs": 197647.0588235294
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 198102.5294117647,
+          "firstNodeMs": 200470.5882352941
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 200926.0588235294,
+          "firstNodeMs": 203294.1176470588
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 203749.58823529413,
+          "firstNodeMs": 206117.64705882352
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 206573.11764705883,
+          "firstNodeMs": 208941.17647058822
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 209396.64705882352,
+          "firstNodeMs": 211764.70588235292
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 212220.17647058822,
+          "firstNodeMs": 214588.23529411762
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 215043.70588235295,
+          "firstNodeMs": 217411.76470588235
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 217867.23529411765,
+          "firstNodeMs": 220235.29411764705
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 220690.76470588235,
+          "firstNodeMs": 223058.82352941175
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 223514.29411764705,
+          "firstNodeMs": 225882.35294117645
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 226337.82352941178,
+          "firstNodeMs": 228705.88235294117
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 229161.35294117648,
+          "firstNodeMs": 231529.41176470587
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 231984.88235294117,
+          "firstNodeMs": 234352.94117647057
+        },
+        {
+          "slot": "call/1-5-2-.",
+          "dispatchAtMs": 234808.41176470587,
+          "firstNodeMs": 237176.47058823527
+        }
+      ],
+      "planHash": "p1:add8f631",
       "rest": {
         "restLine": {
           "scriptId": "rt-0e44c3a2",
@@ -124,6 +377,269 @@
         }
       ],
       "expectedCallBars": 52,
+      "calls": [
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 3431.9411764705883,
+          "firstNodeMs": 5647.058823529412
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 9079,
+          "firstNodeMs": 11294.117647058823
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 14726.05882352941,
+          "firstNodeMs": 16941.176470588234
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 20373.11764705882,
+          "firstNodeMs": 22588.235294117647
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 26020.176470588234,
+          "firstNodeMs": 28235.29411764706
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 31667.235294117643,
+          "firstNodeMs": 33882.35294117647
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 37314.294117647056,
+          "firstNodeMs": 39529.41176470588
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 42961.35294117647,
+          "firstNodeMs": 45176.470588235294
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 48608.41176470588,
+          "firstNodeMs": 50823.529411764706
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 54255.470588235294,
+          "firstNodeMs": 56470.58823529412
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 59902.529411764706,
+          "firstNodeMs": 62117.64705882353
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 65549.58823529411,
+          "firstNodeMs": 67764.70588235294
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 81532.47058823529,
+          "firstNodeMs": 84705.88235294117
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 84355.99999999999,
+          "firstNodeMs": 87529.41176470587
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 87179.5294117647,
+          "firstNodeMs": 90352.94117647059
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 90003.0588235294,
+          "firstNodeMs": 93176.47058823529
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 92826.58823529411,
+          "firstNodeMs": 96000
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 95650.11764705881,
+          "firstNodeMs": 98823.5294117647
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 98473.64705882352,
+          "firstNodeMs": 101647.05882352941
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 101297.17647058822,
+          "firstNodeMs": 104470.58823529411
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 104120.70588235294,
+          "firstNodeMs": 107294.11764705883
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 106944.23529411764,
+          "firstNodeMs": 110117.64705882352
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 109767.76470588235,
+          "firstNodeMs": 112941.17647058824
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 112591.29411764705,
+          "firstNodeMs": 115764.70588235294
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 115414.82352941176,
+          "firstNodeMs": 118588.23529411765
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 118238.35294117646,
+          "firstNodeMs": 121411.76470588235
+        },
+        {
+          "slot": "call/1-2-5b-2",
+          "dispatchAtMs": 121061.88235294116,
+          "firstNodeMs": 124235.29411764705
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 133529.29411764705,
+          "firstNodeMs": 135529.41176470587
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 139176.35294117645,
+          "firstNodeMs": 141176.47058823527
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 144823.41176470587,
+          "firstNodeMs": 146823.5294117647
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 150470.47058823527,
+          "firstNodeMs": 152470.5882352941
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 156117.5294117647,
+          "firstNodeMs": 158117.64705882352
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 161764.5882352941,
+          "firstNodeMs": 163764.70588235292
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 167411.64705882352,
+          "firstNodeMs": 169411.76470588235
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 173058.70588235292,
+          "firstNodeMs": 175058.82352941175
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 189742.94117647057,
+          "firstNodeMs": 191999.99999999997
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 192566.47058823527,
+          "firstNodeMs": 194823.52941176467
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 195389.99999999997,
+          "firstNodeMs": 197647.05882352937
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 198213.5294117647,
+          "firstNodeMs": 200470.5882352941
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 201037.0588235294,
+          "firstNodeMs": 203294.1176470588
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 203860.5882352941,
+          "firstNodeMs": 206117.6470588235
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 206684.1176470588,
+          "firstNodeMs": 208941.1764705882
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 209507.64705882352,
+          "firstNodeMs": 211764.70588235292
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 212331.17647058822,
+          "firstNodeMs": 214588.23529411762
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 215154.70588235292,
+          "firstNodeMs": 217411.76470588232
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 217978.23529411762,
+          "firstNodeMs": 220235.29411764702
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 220801.76470588235,
+          "firstNodeMs": 223058.82352941175
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 223625.29411764705,
+          "firstNodeMs": 225882.35294117645
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 226448.82352941175,
+          "firstNodeMs": 228705.88235294115
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 229272.35294117645,
+          "firstNodeMs": 231529.41176470584
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 232095.88235294115,
+          "firstNodeMs": 234352.94117647054
+        },
+        {
+          "slot": "call/1-6-3-.",
+          "dispatchAtMs": 234919.41176470587,
+          "firstNodeMs": 237176.47058823527
+        }
+      ],
+      "planHash": "p1:b11e10fc",
       "rest": {
         "restLine": {
           "scriptId": "rt-96fd6466",
@@ -180,6 +696,259 @@
         }
       ],
       "expectedCallBars": 50,
+      "calls": [
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 1181.9411764705883,
+          "firstNodeMs": 5647.058823529412
+        },
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 9652.529411764704,
+          "firstNodeMs": 14117.647058823528
+        },
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 18123.11764705882,
+          "firstNodeMs": 22588.235294117647
+        },
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 26593.705882352937,
+          "firstNodeMs": 31058.823529411762
+        },
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 35064.294117647056,
+          "firstNodeMs": 39529.41176470588
+        },
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 43534.882352941175,
+          "firstNodeMs": 48000
+        },
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 52005.47058823529,
+          "firstNodeMs": 56470.58823529411
+        },
+        {
+          "slot": "call/1-2-5b-2-1-6b-3-.",
+          "dispatchAtMs": 60476.058823529405,
+          "firstNodeMs": 64941.17647058823
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 76250.76470588235,
+          "firstNodeMs": 79058.82352941176
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 79074.29411764705,
+          "firstNodeMs": 81882.35294117646
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 81897.82352941176,
+          "firstNodeMs": 84705.88235294117
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 84721.35294117646,
+          "firstNodeMs": 87529.41176470587
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 87544.88235294117,
+          "firstNodeMs": 90352.94117647059
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 90368.41176470587,
+          "firstNodeMs": 93176.47058823529
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 93191.94117647059,
+          "firstNodeMs": 96000
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 96015.47058823529,
+          "firstNodeMs": 98823.5294117647
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 98839,
+          "firstNodeMs": 101647.05882352941
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 101662.5294117647,
+          "firstNodeMs": 104470.58823529411
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 104486.05882352941,
+          "firstNodeMs": 107294.11764705883
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 107309.58823529411,
+          "firstNodeMs": 110117.64705882352
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 110133.11764705881,
+          "firstNodeMs": 112941.17647058822
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 112956.64705882352,
+          "firstNodeMs": 115764.70588235294
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 115780.17647058824,
+          "firstNodeMs": 118588.23529411765
+        },
+        {
+          "slot": "call/5-6-3-.",
+          "dispatchAtMs": 118603.70588235294,
+          "firstNodeMs": 121411.76470588235
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 130490.76470588235,
+          "firstNodeMs": 132705.88235294117
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 136137.82352941175,
+          "firstNodeMs": 138352.94117647057
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 141784.88235294117,
+          "firstNodeMs": 144000
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 147431.94117647057,
+          "firstNodeMs": 149647.0588235294
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 153079,
+          "firstNodeMs": 155294.11764705883
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 158726.0588235294,
+          "firstNodeMs": 160941.17647058822
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 164373.11764705883,
+          "firstNodeMs": 166588.23529411765
+        },
+        {
+          "slot": "call/1-6-3-2",
+          "dispatchAtMs": 170020.17647058822,
+          "firstNodeMs": 172235.29411764705
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 186476.0588235294,
+          "firstNodeMs": 189176.47058823527
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 189299.5882352941,
+          "firstNodeMs": 191999.99999999997
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 192123.1176470588,
+          "firstNodeMs": 194823.52941176467
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 194946.64705882352,
+          "firstNodeMs": 197647.0588235294
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 197770.17647058822,
+          "firstNodeMs": 200470.5882352941
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 200593.70588235292,
+          "firstNodeMs": 203294.1176470588
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 203417.23529411762,
+          "firstNodeMs": 206117.6470588235
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 206240.76470588235,
+          "firstNodeMs": 208941.17647058822
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 209064.29411764705,
+          "firstNodeMs": 211764.70588235292
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 211887.82352941175,
+          "firstNodeMs": 214588.23529411762
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 214711.35294117645,
+          "firstNodeMs": 217411.76470588232
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 217534.88235294117,
+          "firstNodeMs": 220235.29411764705
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 220358.41176470587,
+          "firstNodeMs": 223058.82352941175
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 223181.94117647057,
+          "firstNodeMs": 225882.35294117645
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 226005.47058823527,
+          "firstNodeMs": 228705.88235294115
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 228828.99999999997,
+          "firstNodeMs": 231529.41176470584
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 231652.5294117647,
+          "firstNodeMs": 234352.94117647057
+        },
+        {
+          "slot": "call/6-5-2-.",
+          "dispatchAtMs": 234476.0588235294,
+          "firstNodeMs": 237176.47058823527
+        }
+      ],
+      "planHash": "p1:28f41cdd",
       "rest": {
         "restLine": {
           "scriptId": "rt-96a0bfee",
@@ -236,6 +1005,269 @@
         }
       ],
       "expectedCallBars": 52,
+      "calls": [
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 3431.9411764705883,
+          "firstNodeMs": 5647.058823529412
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 9079,
+          "firstNodeMs": 11294.117647058823
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 14726.05882352941,
+          "firstNodeMs": 16941.176470588234
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 20373.11764705882,
+          "firstNodeMs": 22588.235294117647
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 26020.176470588234,
+          "firstNodeMs": 28235.29411764706
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 31667.235294117643,
+          "firstNodeMs": 33882.35294117647
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 37314.294117647056,
+          "firstNodeMs": 39529.41176470588
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 42961.35294117647,
+          "firstNodeMs": 45176.470588235294
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 48608.41176470588,
+          "firstNodeMs": 50823.529411764706
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 54255.470588235294,
+          "firstNodeMs": 56470.58823529412
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 59902.529411764706,
+          "firstNodeMs": 62117.64705882353
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 65549.58823529411,
+          "firstNodeMs": 67764.70588235294
+        },
+        {
+          "slot": "call/1-2-5-2",
+          "dispatchAtMs": 71196.64705882352,
+          "firstNodeMs": 73411.76470588235
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 87368.5294117647,
+          "firstNodeMs": 90352.94117647059
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 90192.0588235294,
+          "firstNodeMs": 93176.47058823529
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 93015.58823529411,
+          "firstNodeMs": 96000
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 95839.11764705881,
+          "firstNodeMs": 98823.5294117647
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 98662.64705882352,
+          "firstNodeMs": 101647.05882352941
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 101486.17647058822,
+          "firstNodeMs": 104470.58823529411
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 104309.70588235294,
+          "firstNodeMs": 107294.11764705883
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 107133.23529411764,
+          "firstNodeMs": 110117.64705882352
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 109956.76470588235,
+          "firstNodeMs": 112941.17647058824
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 112780.29411764705,
+          "firstNodeMs": 115764.70588235294
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 115603.82352941176,
+          "firstNodeMs": 118588.23529411765
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 118427.35294117646,
+          "firstNodeMs": 121411.76470588235
+        },
+        {
+          "slot": "call/1-6b-3-2",
+          "dispatchAtMs": 121250.88235294116,
+          "firstNodeMs": 124235.29411764705
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 133529.29411764705,
+          "firstNodeMs": 135529.41176470587
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 139176.35294117645,
+          "firstNodeMs": 141176.47058823527
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 144823.41176470587,
+          "firstNodeMs": 146823.5294117647
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 150470.47058823527,
+          "firstNodeMs": 152470.5882352941
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 156117.5294117647,
+          "firstNodeMs": 158117.64705882352
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 161764.5882352941,
+          "firstNodeMs": 163764.70588235292
+        },
+        {
+          "slot": "call/2-5-2-.",
+          "dispatchAtMs": 167411.64705882352,
+          "firstNodeMs": 169411.76470588235
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 184095.88235294117,
+          "firstNodeMs": 186352.94117647057
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 186919.41176470587,
+          "firstNodeMs": 189176.47058823527
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 189742.94117647057,
+          "firstNodeMs": 191999.99999999997
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 192566.4705882353,
+          "firstNodeMs": 194823.5294117647
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 195390,
+          "firstNodeMs": 197647.0588235294
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 198213.5294117647,
+          "firstNodeMs": 200470.5882352941
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 201037.0588235294,
+          "firstNodeMs": 203294.1176470588
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 203860.58823529413,
+          "firstNodeMs": 206117.64705882352
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 206684.11764705883,
+          "firstNodeMs": 208941.17647058822
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 209507.64705882352,
+          "firstNodeMs": 211764.70588235292
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 212331.17647058822,
+          "firstNodeMs": 214588.23529411762
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 215154.70588235295,
+          "firstNodeMs": 217411.76470588235
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 217978.23529411765,
+          "firstNodeMs": 220235.29411764705
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 220801.76470588235,
+          "firstNodeMs": 223058.82352941175
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 223625.29411764705,
+          "firstNodeMs": 225882.35294117645
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 226448.82352941175,
+          "firstNodeMs": 228705.88235294115
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 229272.35294117648,
+          "firstNodeMs": 231529.41176470587
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 232095.88235294117,
+          "firstNodeMs": 234352.94117647057
+        },
+        {
+          "slot": "call/5-2-3-.",
+          "dispatchAtMs": 234919.41176470587,
+          "firstNodeMs": 237176.47058823527
+        }
+      ],
+      "planHash": "p1:aa2400f5",
       "rest": null
     }
   ],
