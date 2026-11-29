@@ -36,6 +36,14 @@ import type { RecoveryScript } from './voiceAssets/recoveryManifest'
  */
 export const RECOVERY_BELL_CLEARANCE_MS = 1_000
 
+const monotonicNowMs = (): number =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+
+/** How far past its planned length a line may be and still be playing: its start, and the tracks' joins. */
+const FINISHED_MARGIN_MS = 1_000
+
 export class RecoveryPlayer {
   private readonly pl: CeremonyPlaylist
   private preparedScriptId: string | null = null
@@ -45,6 +53,10 @@ export class RecoveryPlayer {
   }
   private started = false
   private paused = false
+  /** When it started, and how long pauses have held it since: how long it has played. */
+  private startedAtMs = 0
+  private pausedAtMs = 0
+  private heldMs = 0
 
   /**
    * Build the native playlist for a recovery script — segment / silence
@@ -105,9 +117,14 @@ export class RecoveryPlayer {
     // A line that has finished has nothing to hold. Marked paused, the
     // resume would take it up again — and it played again, over the
     // countdown, after a pause late in the rest: 5.9 s of a line said
-    // some 38 s before (findings doc §3k).
-    if (!this.pl.playing) return
+    // some 38 s before (findings doc §3k). Finished is judged by how long it
+    // has played against its own length, not by whether the player is
+    // sounding: leaving the app, Android pauses the player before the app
+    // hears of it, and a line still to finish must be held all the same.
+    const playedMs = monotonicNowMs() - this.startedAtMs - this.heldMs
+    if (playedMs > this.pl.plannedMs + FINISHED_MARGIN_MS) return
     this.paused = true
+    this.pausedAtMs = monotonicNowMs()
     this.pl.pause()
     logger.info('workout.recovery', 'recovery paused in place', {
       scriptId: safe(this.preparedScriptId),
@@ -125,6 +142,7 @@ export class RecoveryPlayer {
     if (this.started) {
       if (!this.paused) return
       this.paused = false
+      this.heldMs += monotonicNowMs() - this.pausedAtMs
       try {
         this.pl.resume(volume)
       } catch {
@@ -137,6 +155,8 @@ export class RecoveryPlayer {
     }
     if (restElapsedMs < RECOVERY_BELL_CLEARANCE_MS) return
     this.started = true
+    this.startedAtMs = monotonicNowMs()
+    this.heldMs = 0
     try {
       // Contract: the script finishes before the round warning starts —
       // the analyzer checks this play's observed end against the next
