@@ -1985,11 +1985,23 @@ export class VoiceOutputExpo implements VoiceOutputPort {
           this.schedule(freeWhenQuiet, BELL_RELEASE_POLL_MS)
           return
         }
+        // Where its playhead was, and how long the clip is: the proof that it
+        // reached its end, on a device nobody is listening to.
+        let positionMs: number | null = null
+        let lengthMs: number | null = null
+        try {
+          positionMs = Math.round((player.currentTime ?? 0) * 1000)
+          lengthMs = Number.isFinite(player.duration) ? Math.round(player.duration * 1000) : null
+        } catch {
+          // Already gone.
+        }
         releaseAudioPlayer(player)
         logger.info('workout.voice.bell', 'bell freed after its ring', {
           sinceRungMs: safe(Math.round(this.clock() - ring.rungAtMs)),
           // `ended`: the player said it had stopped. `latest`: it never said.
           how: safe(sounding ? 'latest' : 'ended'),
+          positionMs: safe(positionMs),
+          lengthMs: safe(lengthMs),
         })
       }
       this.schedule(freeWhenQuiet, ringsForMs)

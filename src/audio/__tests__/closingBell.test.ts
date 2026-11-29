@@ -243,7 +243,8 @@ describe('the record of a spared bell', () => {
     h.advance(BELL_MS)
     expect(lines[1]).toEqual({
       message: 'bell freed after its ring',
-      fields: { sinceRungMs: BELL_MS, how: 'ended' },
+      // Where its playhead was, and the clip's length: the fake does not move.
+      fields: { sinceRungMs: BELL_MS, how: 'ended', positionMs: 0, lengthMs: BELL_MS },
     })
     expect(lines).toHaveLength(2)
   })
