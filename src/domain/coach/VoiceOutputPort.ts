@@ -518,11 +518,17 @@ export interface VoiceOutputPort {
    * Engine v2 plan).
    */
   metronome?: {
-    /** Load and play the loop wav at `volume`. Restart on the downbeat when the loop changes. When `baseBpm` is provided, the shared `MetronomeTransport` starts alongside the audio loop. */
+    /**
+     * Load and play the loop wav at `volume`, `fromMs` into it (0: its top).
+     * When `baseBpm` is provided, the shared `MetronomeTransport` starts
+     * alongside the audio loop, at tick 0 — and `fromMs` is the loop's
+     * position at that tick.
+     */
     start(
       loop: { module: number; division: 1 | 2 | 3 | 4; swing: number; durationMs: number },
       volume: number,
       baseBpm?: number,
+      fromMs?: number,
     ): void
     stop(): void
     /** Change the mixer volume without restarting the loop. */

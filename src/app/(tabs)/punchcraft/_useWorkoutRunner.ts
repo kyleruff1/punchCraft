@@ -133,6 +133,18 @@ export const PREVIEW_LEAD_REPS = 2
 export const METRONOME_SWAP_LEAD_MS = 400
 
 /**
+ * Where in its loop the click should start, for a round `workMs` in: the
+ * click's beat is on the round's clock from 0, so it is the round's time
+ * modulo the loop. Under one tick it is the top — a round opens on its bell
+ * a part-tick late, and starts the click from its top as it always has.
+ */
+export function clickLoopOffsetMs(workMs: number, loopMs: number): number {
+  if (!(loopMs > 0) || !Number.isFinite(workMs) || workMs <= 0) return 0
+  const into = workMs % loopMs
+  return into < TICK_INTERVAL_MS ? 0 : into
+}
+
+/**
  * The metronome subdivision whose audible click lands on a section's node
  * grid — WITHOUT moving the (locked) visual grid (W2, Kyle 2026-09-04).
  *
@@ -1537,7 +1549,15 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
         // still starts, so the avatar flip and everything else are unchanged
         // whether the click sounds or not.
         const clickVolume = clickAudibleRef.current ? workout.recipe.metronome.volume : 0
-        port.start(loop, clickVolume, bpmForRecipe(workout.recipe))
+        // Where the round is in the loop's beat: a resume lands anywhere in
+        // it, and a loop started from its top there is off the rings for as
+        // long as it plays (N-29).
+        port.start(
+          loop,
+          clickVolume,
+          bpmForRecipe(workout.recipe),
+          clickLoopOffsetMs(atMs, loop.durationMs),
+        )
       }
       const stopMetronome = (): void => {
         // Gate stop on the same flag as start — a legacy recipe never
@@ -2276,9 +2296,13 @@ export function useWorkoutRunner(args: UseWorkoutRunnerArgs): WorkoutRunner {
             swap.state = 'played'
             // Mute-only when the dev click is off: swap the loop silently so
             // the grid machinery stays consistent but nothing is heard.
+            // Taken up where the round is in its beat: the swap is sent ahead
+            // of the section's first ring, never on a beat (N-30).
             metroPort.start(
               swap.loop,
               clickAudibleRef.current ? workout.recipe.metronome.volume : 0,
+              undefined,
+              clickLoopOffsetMs(snapshot.workElapsedMs, swap.loop.durationMs),
             )
             logger.info('workout.metronome.swap', 'section subdivision swap', {
               dispatchAtMs: safe(swap.dispatchAtMs),

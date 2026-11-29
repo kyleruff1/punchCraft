@@ -13,7 +13,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { View } from 'react-native'
 
 import { HeaderRoundClock } from '../../_layout'
-import { useWorkoutRunner, TICK_INTERVAL_MS, type WorkoutRunner } from '../_useWorkoutRunner'
+import {
+  clickLoopOffsetMs,
+  useWorkoutRunner,
+  TICK_INTERVAL_MS,
+  type WorkoutRunner,
+} from '../_useWorkoutRunner'
 import { createFakeClock, type FakeClock } from '@testing/fakeClock'
 import { defaultRecipe } from '@domain/workout/WorkoutRecipe'
 import { defaultVoiceCoachPolicy } from '@domain/coach/VoiceCoachPolicy'
@@ -88,8 +93,11 @@ class CountingBells implements VoiceOutputPort {
   readonly metronome = {
     starts: 0,
     stops: 0,
-    start(): void {
+    /** Each start: its loop's length, and where in the loop it began (undefined: its top). */
+    started: [] as { loopMs: number; fromMs: number | undefined }[],
+    start(loop: { durationMs: number }, _volume: number, _baseBpm?: number, fromMs?: number): void {
       this.starts += 1
+      this.started.push({ loopMs: loop.durationMs, fromMs })
     },
     stop(): void {
       this.stops += 1
@@ -396,6 +404,23 @@ describe('the click on a resume (N-25)', () => {
     h.unmount()
   })
 
+  it('is started again by resuming work where the round is in its loop (N-29)', async () => {
+    // Paused about 1.3 s into the round, between two ticks.
+    const h = await inRoundOne(1_280)
+    h.drift(SINCE_LAST_TICK_MS)
+    h.do((runner) => runner.pause())
+    h.drift(2_000)
+    h.do((runner) => runner.resume())
+    const { loopMs, fromMs } = h.output.metronome.started.at(-1)!
+    // Where the round's own clock was held, from the pause's record.
+    const held = h.records.filter((r) => r.transition === 'paused').at(-1)!.workElapsedMs as number
+    expect(fromMs).toBe(clickLoopOffsetMs(held, loopMs))
+    expect(fromMs).toBeGreaterThan(0)
+    // The round's first start is from its top, as it always was.
+    expect(h.output.metronome.started[0]!.fromMs).toBe(0)
+    h.unmount()
+  })
+
   it('is started again by resuming work', async () => {
     const h = await inRoundOne(1_000)
     const starts = h.output.metronome.starts
@@ -457,5 +482,26 @@ describe('the boundary record of a pause', () => {
       'workElapsedMs',
     ])
     h.unmount()
+  })
+})
+
+describe('clickLoopOffsetMs', () => {
+  it('is where the round is in the loop', () => {
+    expect(clickLoopOffsetMs(58_378, 1_000)).toBe(378)
+    expect(clickLoopOffsetMs(127_600, 1_000)).toBe(600)
+    expect(clickLoopOffsetMs(119_700, 600)).toBe(300)
+  })
+
+  it('is the top within a tick of the loop starting: a round opening on its bell', () => {
+    expect(clickLoopOffsetMs(0, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(TICK_INTERVAL_MS - 1, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(1_000 + 20, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(TICK_INTERVAL_MS, 1_000)).toBe(TICK_INTERVAL_MS)
+  })
+
+  it('is the top for a loop it cannot place', () => {
+    expect(clickLoopOffsetMs(5_000, 0)).toBe(0)
+    expect(clickLoopOffsetMs(Number.NaN, 1_000)).toBe(0)
+    expect(clickLoopOffsetMs(-40, 1_000)).toBe(0)
   })
 })

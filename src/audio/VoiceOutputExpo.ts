@@ -593,6 +593,8 @@ export class VoiceOutputExpo implements VoiceOutputPort {
    * means "no baseline yet" (fresh start, or after stop).
    */
   private metronomeLastSampleMs = 0
+  /** Where in the loop the click was started, in seconds: the transport's tick 0 is that point, not the top. */
+  private metronomeFromSec = 0
 
   metronome = {
     start: (
@@ -605,6 +607,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
       },
       volume: number,
       baseBpm?: number,
+      fromMs: number = 0,
     ): void => {
       // Start the transport FIRST so a status callback firing during
       // playlist creation (unlikely but possible) sees the fresh
@@ -614,6 +617,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
         this.metronomeLoopCount = 0
         this.metronomeLastWrappedSec = 0
         this.metronomeLastSampleMs = 0
+        this.metronomeFromSec = Math.max(0, fromMs) / 1000
         this.metronomeTransport.start(baseBpm)
       }
       // MUTE-ONLY refinement (Kyle 2026-09-04, the round-open spike): a
@@ -720,8 +724,12 @@ export class VoiceOutputExpo implements VoiceOutputPort {
                 }
                 this.metronomeLastSampleMs = report.sampleMonotonicMs
                 this.metronomeLastWrappedSec = report.wrappedPositionSec
+                // Less where the loop was started: the transport began at tick
+                // 0 with the playhead already that far in.
                 const absoluteSec =
-                  this.metronomeLoopCount * report.loopDurationSec + report.wrappedPositionSec
+                  this.metronomeLoopCount * report.loopDurationSec +
+                  report.wrappedPositionSec -
+                  this.metronomeFromSec
                 const observedAbsoluteTick = absoluteSec * snap.ticksPerSecond
                 this.metronomeTransport.correct({
                   observedAbsoluteTick,
@@ -730,7 +738,7 @@ export class VoiceOutputExpo implements VoiceOutputPort {
                 })
               },
             }
-      this.metronomePlayer.start(loop, volume, observer)
+      this.metronomePlayer.start(loop, volume, observer, fromMs)
     },
     stop: (): void => {
       this.metronomePlayer.stop()
