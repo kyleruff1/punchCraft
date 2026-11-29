@@ -2456,6 +2456,175 @@ test.
 - **What the app does with audio focus taken by another app** mid-round —
   not in this batch.
 
+
+## 3l. The pause-findings batch
+
+**The ask:** fix what the scripted drives of §3k found, check each call by
+name, take the ring warning to 50 ms, and measure the glove-check flake.
+Branch `fix/pause-findings`, from `main` after PR 400.
+
+### What landed
+
+| What | Commit |
+|---|---|
+| N-25: the click resumes only into work | `c687db71` |
+| N-26: a timer from before a pause cannot touch a later call | `f7def493` |
+| N-27: the avatar settles after a resume | `4ff02b75` |
+| N-29, N-30: the click is taken up where the round is in its beat | `c902ab4e` |
+| …and is silent from the moment it plays | `176ddbe1` |
+| N-24: leaving holds the workout; nothing sounds on return | `3d17569b` |
+| …counting the time up to leaving when the app hears promptly | `117115a4` |
+| The rest line is not said again after a pause | `07aaedc1` |
+| …and is held when Android paused it first | `3b9dd838` |
+| N-31: the closing bell rings out after the screen is left | `01bd318b` |
+| A backstop for time away the app never heard about | `dbe82935` |
+| The ring warning is 50 ms | `7b33c65a` |
+| Each call is checked by name | `99eb38e9` |
+| The glove-check bundle test, measured, given room | `cb77b480` |
+| A freed bell says where its playhead was | `1df5fbc2` |
+| Tools: a round's scripted pause aimed by its clock; the judge's rounding and the bell read by its playhead; `emu:suite` flushes the base and lets it go before the instances | `859cb6e2`, `19c467d4`, `329481cc`, `48a9f392`, `33f1668e` |
+
+**How each fix works, in a line.**
+- **N-25.** `resumed` starts the click only when the session it resumed is in work.
+- **N-26.** Click-script generations come from one counter that never
+  restarts, and the play that waits for a rewind checks its generation when
+  the rewind settles.
+- **N-27.** A punch remembers the transport generation it was adopted on;
+  `avatarStepForFrame` shows guard on any later one, and the worklet keeps
+  painting it.
+- **N-29, N-30.** The runner passes where the round is in the loop (its
+  time modulo the loop) on a resume and on a section swap. The player takes
+  the loop up there, silent until the seek lands, and the transport is read
+  from the loop less where it began. Within a tick of a loop's start it
+  starts from its top, as before.
+- **N-24.** Leaving the front holds the workout, reason `away`. Heard
+  promptly (the last tick within two), the time up to leaving is counted;
+  heard late, it is held at the last tick (`WorkoutSessionClock.hold`). It
+  stays paused. On return every player is hushed — the voice output's, and
+  the walkout's, countdown's and rest line's — because Android restarts
+  whatever was sounding when the app left.
+- **The rest line said twice.** A rest line is held by a pause only if it has
+  not finished, judged by how long it has played against its own length —
+  not by whether its player is sounding, which Android stops first.
+- **N-31.** A spared bell is freed when its player says it has stopped,
+  asked every 50 ms once its length is up, a second later at the latest.
+- **The backstop.** A tick that finds more than 10 s gone since the last
+  (or since a start or a resume) holds the workout at the last tick and fires
+  nothing. The tablet's own forensics, over 185 stored captures, show its
+  loop stalling in front for 3.5 s at worst.
+- **Calls by name.** The manifest lists every call the round's plan holds
+  and the plan's hash; the correlator matches each dispatch by slot and time.
+  Skipped (the app said why) warns; missing fails on the PC and warns on a
+  device for up to two; a different plan hash is STALE; a capture from before
+  the plan record is judged by count.
+
+### What it measured
+
+**The scripted drives, on the final code** — the same three scripts on
+One-Two, body-work and Three-Round Fundamentals, on the PC and on three
+emulators at once:
+
+| Script | PC | Emulator |
+|---|---|---|
+| pause | 3 WARN — only the lead-in a pause cuts and never takes up again (kept as a decision, below) | 3 PASS — one on its re-drive alone: under three emulators' load the pause aimed 20 ms before a bell fired after it |
+| away | 3 WARN — only the stall that freezing the page is | 3 PASS — one on its re-drive alone: heard late under load, the hold dropped 36 ms |
+| leave | 3 PASS | 3 PASS |
+
+What that means, against §3k's table: the click is never started outside a
+round, and starts within 50 ms of the round's beat after every resume and
+every section swap (N-25, N-29, N-30); the rest line is said once; nothing
+sounds while paused; time away is not counted, nothing fires while gone, and
+on return the workout is paused with nothing sounding, on a native build too
+(N-24); the closing bell rings to its end after Exit — 1,189 ms of its
+1,180, by the app's own playhead record (N-31). Each pause costs the round
+what it lasted, within 1 ms.
+
+**The regression, on the final code:**
+
+| | PC, all 22 in both vocabularies, round 1 and its rest | Emulator, all 44 whole workouts |
+|---|---|---|
+| Verdicts | 44 of 44 PASS | 44 of 44 PASS |
+| Rounds judged | 44 | 126 of 126 |
+| Calls by name | — | 8,006 of 8,006 matched; none skipped, missing or extra |
+| Rings | none unlit | 29,932, none unlit, none past 50 ms — the latest 27 ms |
+
+By name on the earlier runs too: 1,379 of 1,379 calls on the PC's 22, and
+4,032 of 4,032 on the emulator's 22 whole workouts.
+
+### Findings
+
+#### The fix for N-29 clicked once at every take-up · fixed in this batch
+
+The first take-up started the loop and then silenced it for its seek, so
+each taken-up loop sounded its top for an instant. The PC heard it — its ear
+judge read every taken-up loop as started from the top, 220–400 ms off,
+while the log said within 50 ms. Silent before it plays (`176ddbe1`).
+
+#### The rest-line fix and Android disagreed about "finished" · fixed in this batch
+
+`07aaedc1` took a player that was not sounding for a line that had finished.
+Leaving the app, Android pauses the player first, so a line half-said read
+as finished, was not held, was not hushed on return, and played over the
+paused workout — on all three emulator away drives. Judged by time instead
+(`3b9dd838`).
+
+#### My judge, not the bell: the observer's onset arrives late on the emulator
+
+After N-31 the emulator's leave drives still failed: the judge reckoned the
+bell needed 1,381–1,438 ms from when the observer saw it begin to sound, and
+it was freed at 1,318–1,334. The app now logs the playhead as it frees the
+bell: **1,189 ms of a 1,180 ms clip**. It rang out; the onset estimate was
+wrong, by the late status event it is read from. The judge believes the
+playhead (`329481cc`). Worth knowing for any timing read off that event.
+
+#### Holding at the last tick dropped real work
+
+The first N-24 hold always counted nothing after the last tick, and the PC
+away drives caught each pause costing the round 22–39 ms more than it
+lasted. A prompt "the app is leaving" now counts up to the moment
+(`117115a4`); a late one still holds at the last tick, and under three
+emulators' load one drive in three heard late enough to drop 36 ms.
+
+#### `emu:suite` lost an install, and then hung an instance
+
+A fresh install did not survive `emu kill` of the base: every read-only
+instance booted without the app, and every link went unresolved. The base
+is now flushed before it stops, and each instance is checked for the app
+(`48a9f392`). Then an instance started on the base's port as adb let go of
+the base never finished booting, and held the AVD for the next run; the
+suite waits 10 s (`33f1668e`).
+
+#### The glove-check flake, measured
+
+Three full runs: the bundle hook took 0.5, 3.8 and 6.3 s, and the third
+broke jest's 5 s hook limit. Load, nothing else. The hook has 30 s.
+
+### Corrections to my own work in this batch
+
+- **I edited code while a run was going, twice**, and once committed during
+  an emulator re-drive. The emulator runs refused to build a dirty tree, which
+  cost a round of runs; the commit during the re-drive only cost re-drives
+  that confirmed a known result. I also launched a probe that would have
+  shared an emulator with a running suite, and stopped it before it did.
+- **Clearing up after that, I stopped a process that was not mine**: a jest
+  run of `src/capture/__tests__/ambientLifecycle.test.ts` from the main
+  checkout, most likely another session's. My filter matched any `jest`. It
+  was a test run and nothing on disk was touched; it needs running again.
+- **Two of my fixes needed fixing** (the take-up's click, the rest line's
+  "finished"), and **my judge was wrong about the bell** — each caught by a
+  scripted drive, not a unit test.
+- **Backticks inside an inline command, twice more.** The shell ate them; one
+  time nothing was written, the other a doc comment lost its code span.
+
+### Still unproven
+
+- **All of it on the tablet** — above all leaving the app and coming back,
+  the click heard after a resume and a swap, and the avatar seen after a
+  resume (§7).
+- **A lead-in cut by a pause is still never taken up again.** Left out of
+  this batch on purpose: it is a decision, not a fault.
+- **The click's 100 ms limit** stays until a device's seek cost is measured.
+
 ---
 
 
@@ -2712,6 +2881,8 @@ and nothing below is settled by one:
   (N-29) and after a section swap (N-30); the closing bell heard to its end
   after Exit (N-31); the avatar seen after a resume (N-27); and the app left
   and come back to on the device itself — what sounds on return.
+  All are fixed now (§3l), and each is still owed to the tablet: by ear,
+  by eye, and leaving the app on the device itself.
 
 **Bluetooth (H-3) — the one that matters most.**
 - Gloves connected → Velocity Lab → Live → back → start a workout → punches

@@ -190,9 +190,10 @@ nothing is sent or starts to sound while paused; time away is not counted,
 and on return the workout is paused and silent; the last bell is spared and
 freed after its ring. And by ear (`sound.mjs`, `click.mjs`): a spoken clip
 nothing in the log started, a clip sounding on into a pause, the click
-outside a round or off the rings. **On today's build they fail** — that is
-what they were written to show (the findings doc, §3k). A pause nothing
-resumes ends the drive with that reason.
+outside a round or off the rings. They failed on the build before PR 2,
+which fixed what they found, and pass on it but for two warnings kept on
+purpose (the findings doc, §3k and §3l). A pause nothing resumes ends the
+drive with that reason.
 
 The same scripts run on a device: `verify-suite --script=<name>`, and so
 `emu:suite -- --script=<name>`, where away is Home and then the app opened

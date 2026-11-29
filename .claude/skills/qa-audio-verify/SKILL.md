@@ -168,9 +168,10 @@ only); the driver does the away part itself — Home, then the app opened
 again from the launcher, never the link. Each drive is held to
 `tools/analysis/scripted-drive.mjs` and its findings are in the summary's
 "Scripted drives" section and `script-report.json`. A paused capture is
-not given to the timing analyzer (`CaptureHoldsAPause`). On today's build
-these fail by design; the findings doc §3k says what each showed. Run one
-script at a time: a run's emulators take a moment to go, and the next
+not given to the timing analyzer (`CaptureHoldsAPause`). They failed on
+the build before PR 2 and pass on it; the findings doc §3k and §3l say
+what each showed. With `--jobs`, a drive that failed under load is driven
+again alone. Run one script at a time: a run's emulators take a moment to go, and the next
 `--jobs` run refuses to start while they are up.
 
 ### Single-workout quick check
