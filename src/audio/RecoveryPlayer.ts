@@ -97,10 +97,16 @@ export class RecoveryPlayer {
   /**
    * Suspend playback in place — the athlete paused mid-rest. The native
    * playlist keeps its position; the next `playIfDue` resumes it. A
-   * walkthrough that has not started yet has nothing to suspend.
+   * walkthrough that has not started, or has finished, has nothing to
+   * suspend.
    */
   pause(): void {
     if (!this.started || this.paused || !this.pl.loaded) return
+    // A line that has finished has nothing to hold. Marked paused, the
+    // resume would take it up again — and it played again, over the
+    // countdown, after a pause late in the rest: 5.9 s of a line said
+    // some 38 s before (findings doc §3k).
+    if (!this.pl.playing) return
     this.paused = true
     this.pl.pause()
     logger.info('workout.recovery', 'recovery paused in place', {

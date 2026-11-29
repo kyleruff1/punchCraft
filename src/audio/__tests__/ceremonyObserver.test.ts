@@ -354,6 +354,22 @@ describe('RecoveryPlayer', () => {
     expect(records[0]).toMatchObject({ kind: 'recovery', outcome: 'released' })
   })
 
+  it('a line that has finished is not taken up again by a pause and resume', () => {
+    // Paused late in the rest, long after the line ended: there is nothing
+    // to hold, and the resume must not play it again over the countdown.
+    const { observer } = rig()
+    const player = new RecoveryPlayer({ observer })
+    player.prepare(script)
+    player.playIfDue(1_200, 0.7)
+    const playlist = playlists[0]!
+    playlist.emit({ playing: true, currentTime: 0 })
+    playlist.playing = false // it played to its end
+    player.pause()
+    player.playIfDue(50_000, 0.7)
+    expect(playlist.play).toHaveBeenCalledTimes(1)
+    player.stop()
+  })
+
   it('a silent birth (volume 0) is recorded as silentByVolume', () => {
     const { observer, records } = rig()
     const player = new RecoveryPlayer({ observer })
