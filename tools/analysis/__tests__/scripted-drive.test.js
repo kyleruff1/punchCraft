@@ -256,6 +256,11 @@ describe('…and in its place', () => {
 })
 
 describe('nothing starts paused', () => {
+  it('passes what the resume itself starts, logged a fraction of a millisecond before the resume', () => {
+    // The pause ends at 25,400; the observer rounds the click's start down to 25,400.
+    expect(judge({ extra: [observed(26_000, 'metronome', 'loop-d2', 25_399.6, 25_400, 26_400)] }).hard).toEqual([])
+  })
+
   it('fails a clip sent while the workout was paused', () => {
     const { hard } = judge({ extra: [observed(24_000, 'click-script', 'call/1-2', 22_000, 22_050, 22_900)] })
     expect(hard).toContain('1 clip(s) were sent while the workout was paused — first: click-script call/1-2, 1600 ms into a pause')

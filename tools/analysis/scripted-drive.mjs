@@ -46,6 +46,9 @@ export const SAME_PASS_MS = 100
  */
 export const LEAVE_INSIDE_BELL_MS = 1_000
 
+/** The observer's times are whole milliseconds. */
+export const OBSERVER_ROUNDING_MS = 1
+
 /** A ceremony is not "taken up after it finished" until it has been over this long. */
 export const FINISHED_MARGIN_MS = 500
 
@@ -264,7 +267,11 @@ function clickSection(events) {
  * @param {ReturnType<typeof boundaryOf>[]} boundaries
  */
 function pausedSection(events, spans, boundaries) {
-  const inside = (/** @type {number} */ at) => spans.find((s) => at > s.from && at < s.to) ?? null
+  // The observer logs whole milliseconds, so what the resume itself starts
+  // can read a fraction before the resume's own record. Inside means before
+  // the last millisecond of the pause.
+  const inside = (/** @type {number} */ at) =>
+    spans.find((s) => at > s.from && at < s.to - OBSERVER_ROUNDING_MS) ?? null
   /**
    * The boundary a pause crossed as it began, if it did. A pause counts the
    * time up to the tap before it holds, and in a round's last tick that ends
