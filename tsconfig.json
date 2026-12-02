@@ -25,7 +25,9 @@
       "@diagnostics/*": ["./src/diagnostics/*"],
       "@simulation/*": ["./src/simulation/*"],
       "@audio/*": ["./src/audio/*"],
-      "@testing/*": ["./src/testing/*"]
+      "@testing/*": ["./src/testing/*"],
+      "@punchcraft/engine": ["./node_modules/punchcraft-engine/packages/engine/src/index.ts"],
+      "@punchcraft/engine/*": ["./node_modules/punchcraft-engine/packages/engine/src/*"]
     }
   },
   "include": [

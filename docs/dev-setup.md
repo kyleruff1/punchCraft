@@ -175,6 +175,31 @@ switch QA mode on, and the switch survives the upgrade.
 anything by ear or eye, its own database, gloves and Bluetooth, and how many
 log lines it loses.
 
+## The engine package (E8-01)
+
+punchCraft depends on the workout engine, `kyleruff1/punchcraft-engine`, as a
+git dependency pinned by commit (the engine's `docs/adr/0003-package-delivery.md`,
+Kyle 2026-12-01). npm installs the engine repository's root package; the code
+is reached as `@punchcraft/engine` (and `@punchcraft/engine/<module>`), mapped
+to `node_modules/punchcraft-engine/packages/engine/src` in `tsconfig.json` and
+`jest.config.js` — the only mapping, because the engine's sources import nothing
+by alias. It ships TypeScript source, which jest transforms like the app's
+(`transformIgnorePatterns`).
+
+Moving to a new engine commit — the commit must be on GitHub first:
+
+```bash
+npm install "punchcraft-engine@github:kyleruff1/punchcraft-engine#<full sha>"
+```
+
+The engine is private. CI reads it with `ENGINE_READ_TOKEN`, a fine-grained
+token with read-only Contents access to `punchcraft-engine` alone, held as this
+repository's Actions secret; every workflow sets it before `npm ci`. A
+workstation reads it with the `gh` login (`gh auth setup-git`).
+
+`src/domain/__tests__/enginePackage.test.ts` is the proof: the engine's combo
+notation, through the package, against punchCraft's own over the whole corpus.
+
 ## Installing SDK components (after Story 1 lock)
 
 If the spike locks Expo SDK 57 as expected, install what its Android template needs and accept licenses:

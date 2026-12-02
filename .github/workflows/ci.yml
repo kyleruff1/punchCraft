@@ -29,6 +29,14 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+      # The engine is a private git dependency (engine ADR 0003): a read-only
+      # token on punchcraft-engine, whichever URL form npm recorded for it.
+      - name: Let git read the engine
+        run: |
+          git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
+          git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
+        env:
+          ENGINE_READ_TOKEN: ${{ secrets.ENGINE_READ_TOKEN }}
       - run: npm ci
       - run: npm run typecheck
       # The verifier and guard scripts: plain .mjs the root tsconfig never sees.
@@ -52,6 +60,14 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+      # The engine is a private git dependency (engine ADR 0003): a read-only
+      # token on punchcraft-engine, whichever URL form npm recorded for it.
+      - name: Let git read the engine
+        run: |
+          git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
+          git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
+        env:
+          ENGINE_READ_TOKEN: ${{ secrets.ENGINE_READ_TOKEN }}
       - run: npm ci
       # The suite is about 190 files / 4 500 tests and the runner OOM'd at
       # Node's default ~2 GB heap ("Reached heap limit", exit 134) with the
@@ -90,6 +106,14 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+      # The engine is a private git dependency (engine ADR 0003): a read-only
+      # token on punchcraft-engine, whichever URL form npm recorded for it.
+      - name: Let git read the engine
+        run: |
+          git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
+          git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
+        env:
+          ENGINE_READ_TOKEN: ${{ secrets.ENGINE_READ_TOKEN }}
       - run: npm ci
       - run: npm run pc:smoke
 
@@ -148,6 +172,14 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+      # The engine is a private git dependency (engine ADR 0003): a read-only
+      # token on punchcraft-engine, whichever URL form npm recorded for it.
+      - name: Let git read the engine
+        run: |
+          git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
+          git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
+        env:
+          ENGINE_READ_TOKEN: ${{ secrets.ENGINE_READ_TOKEN }}
       - run: npm ci
       - name: Drive the PC suite
         run: npm run pc:suite ${{ github.event_name != 'workflow_dispatch' && '-- --only quick-one-two' || '' }}
