@@ -24,6 +24,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # checkout's own token (this repository only) would be sent in place of
+          # the engine's, and GitHub answers "Repository not found".
+          persist-credentials: false
       # Node 24 matches the workstation toolchain.
       - uses: actions/setup-node@v4
         with:
@@ -33,6 +36,7 @@ jobs:
       # token on punchcraft-engine, whichever URL form npm recorded for it.
       - name: Let git read the engine
         run: |
+          if [ -z "$ENGINE_READ_TOKEN" ]; then echo "::error::The ENGINE_READ_TOKEN secret is empty"; exit 1; fi
           git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
           git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
         env:
@@ -53,6 +57,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # checkout's own token (this repository only) would be sent in place of
+          # the engine's, and GitHub answers "Repository not found".
+          persist-credentials: false
       # Node 24, unlike Node 20, ships `node:sqlite` — the storage suite runs
       # its migrations against a real in-memory SQLite instead of adding a
       # native dependency (§21).
@@ -64,6 +71,7 @@ jobs:
       # token on punchcraft-engine, whichever URL form npm recorded for it.
       - name: Let git read the engine
         run: |
+          if [ -z "$ENGINE_READ_TOKEN" ]; then echo "::error::The ENGINE_READ_TOKEN secret is empty"; exit 1; fi
           git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
           git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
         env:
@@ -102,6 +110,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # checkout's own token (this repository only) would be sent in place of
+          # the engine's, and GitHub answers "Repository not found".
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -110,6 +121,7 @@ jobs:
       # token on punchcraft-engine, whichever URL form npm recorded for it.
       - name: Let git read the engine
         run: |
+          if [ -z "$ENGINE_READ_TOKEN" ]; then echo "::error::The ENGINE_READ_TOKEN secret is empty"; exit 1; fi
           git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
           git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
         env:
@@ -168,6 +180,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # checkout's own token (this repository only) would be sent in place of
+          # the engine's, and GitHub answers "Repository not found".
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -176,6 +191,7 @@ jobs:
       # token on punchcraft-engine, whichever URL form npm recorded for it.
       - name: Let git read the engine
         run: |
+          if [ -z "$ENGINE_READ_TOKEN" ]; then echo "::error::The ENGINE_READ_TOKEN secret is empty"; exit 1; fi
           git config --global url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "ssh://git@github.com/kyleruff1/punchcraft-engine"
           git config --global --add url."https://x-access-token:${ENGINE_READ_TOKEN}@github.com/kyleruff1/punchcraft-engine".insteadOf "https://github.com/kyleruff1/punchcraft-engine"
         env:
