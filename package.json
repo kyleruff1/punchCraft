@@ -60,7 +60,7 @@
     "expo-sqlite": "~57.0.1",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.2",
-    "punchcraft-engine": "git+file:///C:/Users/kyler/punchcraftLaptop/punchcraft-engine#41ff0a0f648d02f7828ef9730a91ad8577b13df4",
+    "punchcraft-engine": "github:kyleruff1/punchcraft-engine#41ff0a0f648d02f7828ef9730a91ad8577b13df4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.2",
