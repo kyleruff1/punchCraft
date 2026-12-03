@@ -1,5 +1,11 @@
 const expoPreset = require('jest-expo/jest-preset')
 
+function engineTransformable(pattern) {
+  const widened = pattern.replace('(?!(', '(?!(punchcraft-engine|')
+  if (widened === pattern) throw new Error(`jest-expo's transformIgnorePatterns changed shape: ${pattern}`)
+  return widened
+}
+
 /** @type {import('jest').Config} */
 module.exports = {
   preset: 'jest-expo',
@@ -12,6 +18,12 @@ module.exports = {
     ...expoPreset.transform,
     '^.+\\.mjs$': expoPreset.transform['\\.[jt]sx?$'],
   },
+  // The engine ships TypeScript source, so jest must transform it like the
+  // app's own: the preset's node_modules allow-list, with the engine added.
+  transformIgnorePatterns: [
+    engineTransformable(expoPreset.transformIgnorePatterns[0]),
+    ...expoPreset.transformIgnorePatterns.slice(1),
+  ],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'mjs', 'json', 'node'],
   // App logging is off in tests unless `JEST_LOGS=1` — see the file. Jest
   // appends this to the preset's own setup files rather than replacing them.
@@ -55,5 +67,9 @@ module.exports = {
     '^@simulation/(.*)$': '<rootDir>/src/simulation/$1',
     '^@testing/(.*)$': '<rootDir>/src/testing/$1',
     '^@audio/(.*)$': '<rootDir>/src/audio/$1',
+    // The engine package (E8-01, ADR 0003): installed from git, reached by its
+    // name. Its sources import nothing by alias, so this is the only mapping.
+    '^@punchcraft/engine$': '<rootDir>/node_modules/punchcraft-engine/packages/engine/src/index.ts',
+    '^@punchcraft/engine/(.*)$': '<rootDir>/node_modules/punchcraft-engine/packages/engine/src/$1',
   },
 }
